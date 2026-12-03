@@ -1,0 +1,80 @@
+# Every push and pull request: the console builds, the Go code is formatted
+# and vetted, and the whole test suite runs against a real MongoDB.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    services:
+      # The queue, worker, store and router suites talk to a real MongoDB.
+      # They read MIXDIVE_TEST_MONGODB_URI and skip when nothing answers, so
+      # without this service most of the suite would be skipped silently.
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The console is embedded in the binary, so a console that does not
+      # compile is a server that does not build; it goes first.
+      - name: Build the console
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - run: go vet ./...
+
+      - name: go test
+        run: |
+          go test -race -count=1 ./... -v 2>&1 | tee test.log | grep -E '^(ok|FAIL|---|panic)' || true
+          if grep -qE '^(--- FAIL|FAIL|panic)' test.log; then exit 1; fi
+          # A skipped test means the database was not reachable; that is a
+          # failure here, where the service is always present.
+          if grep -q -- '--- SKIP' test.log; then
+            grep -- '--- SKIP' test.log
+            echo "Tests were skipped: the MongoDB service did not answer."
+            exit 1
+          fi
+        env:
+          MIXDIVE_TEST_MONGODB_URI: mongodb://localhost:27017
+          # A small run of the load test: concurrent requests storing, then
+          # the tick processing in parallel, under the race detector.
+          MIXDIVE_LOADTEST: "1"
+          MIXDIVE_LOADTEST_CLIENTS: "16"
+          MIXDIVE_LOADTEST_REQUESTS: "25"

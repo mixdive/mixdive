@@ -1,0 +1,30 @@
+# Go build & debug artifacts (VS Code / dlv debug sessions)
+/mixdive
+*.exe
+__debug_bin*
+*.test
+coverage.out
+
+# Web
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Env
+.env
+
+# TS build info
+web/tsconfig.tsbuildinfo
+
+# Local scratch (brand PNGs live in docs/brand and stay tracked)
+/*.png
+nohup.out
+
+# Personal AI-assistant files (AGENTS.md is the shared briefing)
+CLAUDE.md
+.claude/

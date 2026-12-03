@@ -1,0 +1,29 @@
+Mixdive
+Copyright (C) 2026 The Mixdive authors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 (see LICENSE).
+
+Third-party software
+--------------------
+
+The Go modules listed in go.mod and the npm packages listed in
+web/package-lock.json are distributed under their own licenses.
+
+compose.yaml starts two other images beside Mixdive's. They are separate
+programs, pulled from their publishers and not part of this distribution:
+
+  mongo:7   MongoDB Community Server, Server Side Public License (SSPL) v1
+  caddy:2   Caddy web server, Apache License 2.0
+
+The Mixdive client SDKs (github.com/mixdive/mixdive-go, the @mixdive npm
+packages, the Google Tag Manager template) are separate projects under the
+Apache License 2.0.
+
+Trademark
+---------
+
+"Mixdive" and the Mixdive logo are trademarks of the Mixdive project. The
+license grants rights to the code, not to the name or the logo: a modified
+version you distribute should carry a name of its own.

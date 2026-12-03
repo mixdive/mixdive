@@ -1,0 +1,16 @@
+# Build context for docker build / compose. The web app is built inside the
+# image (webbuild stage), so local dependencies and build output stay out.
+.git
+.dockerignore
+.env
+web/node_modules/
+web/dist/
+web/tsconfig.tsbuildinfo
+.DS_Store
+/mixdive
+*.exe
+__debug_bin*
+*.test
+coverage.out
+*.md
+docs/

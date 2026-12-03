@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Mixdive does not work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please do not paste API keys, passwords or your users' personal data. Security problems go through the private route in SECURITY.md, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: The smallest set of steps, requests or payloads that shows it.
+      placeholder: |
+        1. curl -X POST .../ingest/event -d '{...}'
+        2. Open Events → ...
+  - type: input
+    id: version
+    attributes:
+      label: Mixdive version
+      description: Shown under Settings → Storage → Mixdive Server, or by `curl <server>/health`.
+      placeholder: "0.2.1 (build 1a2b3c4d5e6f)"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it runs
+      options:
+        - docker compose (compose.yaml)
+        - docker run with my own MongoDB
+        - Kubernetes or another orchestrator
+        - Built from source
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: mongo
+    attributes:
+      label: MongoDB version
+      placeholder: "7.0"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant server log lines, or the failed item from Settings → Logs.
+      render: text

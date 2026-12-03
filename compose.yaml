@@ -1,0 +1,113 @@
+# Mixdive — the whole installation in one file: the Mixdive image, a MongoDB
+# with a persistent volume, Caddy in front of both, and a clock that calls
+# Mixdive once a minute.
+#
+#   docker compose up -d      then open http://localhost:8080
+#
+# Everything else is the setup form. Give it the address people will use —
+# https://mixdive.example.com — and Caddy obtains the certificate for that
+# name the first time someone opens it, asking Mixdive first whether the name
+# is really this installation's (the /api/tls/allow endpoint). Point the DNS
+# record at this machine and leave ports 80 and 443 open, and there is no
+# proxy configuration to write and no file to edit.
+#
+# Already have a MongoDB? You don't need Compose at all:
+#   docker run -d --name mixdive -p 8080:8080 \
+#     -e MONGODB_URI="mongodb://..." mixdive/mixdive:latest
+# and have anything call it once a minute, a cron line for example:
+#   * * * * * curl -fsS -X POST http://localhost:8080/api/tick
+#
+# The image is pulled from Docker Hub. To run a build of your own instead,
+# `docker build -t mixdive/mixdive:latest .` first and Compose will use it.
+name: mixdive
+
+services:
+  mixdive:
+    image: mixdive/mixdive:latest
+    container_name: mixdive
+    # Not published — Caddy reaches it as mixdive:8080 on the Compose network.
+    expose:
+      - "8080"
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7
+    container_name: mixdive-mongo
+    volumes:
+      - mixdive-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  # Mixdive does no work between requests, and ingest requests only store
+  # what they receive: processing, retention and deletions are done by
+  # POST /api/tick. This is what calls it, once a minute. Calling it more
+  # often changes nothing.
+  clock:
+    image: curlimages/curl:8.11.1
+    container_name: mixdive-clock
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - while true; do curl -fsS -X POST -o /dev/null http://mixdive:8080/api/tick; sleep 60; done
+    depends_on:
+      - mixdive
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    container_name: mixdive-caddy
+    ports:
+      - "80:80"         # plain HTTP, and the certificate challenge
+      - "443:443"       # HTTPS
+      - "443:443/udp"   # HTTP/3
+      - "8080:8080"     # the address the quick start uses
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy-data:/data       # certificates and ACME account keys
+      - caddy-config:/config   # Caddy's autosaved configuration
+    depends_on:
+      - mixdive
+    restart: unless-stopped
+
+configs:
+  caddyfile:
+    content: |
+      {
+      	on_demand_tls {
+      		ask http://mixdive:8080/api/tls/allow
+      	}
+      }
+
+      # HTTPS for whatever name is asked for, as long as Mixdive recognises it
+      # as the server URL you configured. Nothing is issued before setup runs,
+      # and nothing is issued for a name that is not yours.
+      :443 {
+      	tls {
+      		on_demand
+      	}
+      	reverse_proxy mixdive:8080
+      }
+
+      # Plain HTTP. Port 80 is how you reach the setup form on a fresh server
+      # before there is a certificate; 8080 is the local quick start. Both keep
+      # working afterwards, so close them in the firewall once HTTPS is up if
+      # you would rather nobody used them.
+      :80, :8080 {
+      	reverse_proxy mixdive:8080
+      }
+
+volumes:
+  mixdive-data:
+  caddy-data:
+  caddy-config:

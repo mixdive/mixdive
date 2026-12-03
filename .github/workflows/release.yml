@@ -1,0 +1,155 @@
+# Publishing a Mixdive release: bump config.Version, commit, then
+#
+#   git tag v1.0.0 && git push origin v1.0.0
+#
+# This workflow builds the tag, checks that the number in the tag is the
+# number compiled into the binary, runs the tests, and publishes the image as
+# mixdive/mixdive:<version> and :latest on Docker Hub, mirrored to
+# ghcr.io/mixdive/mixdive with the same two tags. RELEASING.md has the whole
+# sequence, including the version file installed servers read.
+#
+# It only runs in the mixdive/mixdive repository, so a fork or a working copy
+# pushing a tag never publishes over the real image.
+#
+# Two repository secrets are required (Settings → Secrets and variables →
+# Actions): DOCKERHUB_USERNAME, and DOCKERHUB_TOKEN, an access token with
+# Read & Write scope from hub.docker.com → Account settings → Personal access
+# tokens. The ghcr.io mirror rides the built-in GITHUB_TOKEN.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Build and test
+    if: github.repository == 'mixdive/mixdive'
+    runs-on: ubuntu-latest
+    services:
+      # The queue, worker and handler suites talk to a real MongoDB. They
+      # read MIXDIVE_TEST_MONGODB_URI and skip when nothing answers, so
+      # without this service the release would go out untested.
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag must match config.Version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          compiled=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' config/version.go)
+          if [ "$tag" != "$compiled" ]; then
+            echo "Tag $GITHUB_REF_NAME says $tag, config/version.go says $compiled."
+            echo "Bump config.Version to match, or retag."
+            exit 1
+          fi
+          echo "Releasing $compiled."
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The console is embedded in the binary, so a console that does not
+      # compile is a server that does not ship. It is built before the Go
+      # tests because they embed it too.
+      - name: Build the console
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - run: go vet ./...
+      - run: go test ./...
+        env:
+          MIXDIVE_TEST_MONGODB_URI: mongodb://localhost:27017
+
+  image:
+    name: Publish the image
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Pushing to ghcr.io under this owner. GITHUB_TOKEN is enough, so the
+      # mirror needs no secret of its own.
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: release
+        run: |
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # The same image is mirrored to the GitHub Container Registry, so a pull
+      # has a second home when Docker Hub rate limits bite.
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # amd64 and arm64 from one runner: the Dockerfile cross-compiles, so
+      # there is no emulation to set up and both architectures come out of a
+      # single pass.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            COMMIT=${{ github.sha }}
+          tags: |
+            mixdive/mixdive:${{ steps.release.outputs.version }}
+            mixdive/mixdive:latest
+            ghcr.io/${{ github.repository }}:${{ steps.release.outputs.version }}
+            ghcr.io/${{ github.repository }}:latest
+          # The rest of the OCI metadata is baked into the Dockerfile. These
+          # three are the ones that only a build knows.
+          labels: |
+            org.opencontainers.image.version=${{ steps.release.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.release.outputs.created }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Attestations arrive on Docker Hub as "unknown/unknown" rows next
+          # to the real architectures. The tag page is the product page here.
+          provenance: false
+
+      - name: Summary
+        run: |
+          {
+            echo "### Mixdive ${{ steps.release.outputs.version }} published"
+            echo
+            echo '```'
+            echo "docker pull mixdive/mixdive:${{ steps.release.outputs.version }}"
+            echo "docker pull ghcr.io/${{ github.repository }}:${{ steps.release.outputs.version }}"
+            echo '```'
+            echo
+            echo "Also tagged \`latest\` in both registries. Built from ${GITHUB_SHA}."
+          } >> "$GITHUB_STEP_SUMMARY"

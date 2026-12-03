@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://docs.mixdive.com
+    about: Install, configuration, integrations and the ingest API reference.
+  - name: Report a security vulnerability
+    url: https://github.com/mixdive/mixdive/security/advisories/new
+    about: Please report security problems privately, never in a public issue.

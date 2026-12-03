@@ -1,0 +1,544 @@
+/* Mixdive web app styles. The tokens below are the console's design
+   system: light theme, accent #2a78d6, surface #fcfcfb, page #f9f9f7. */
+
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --baseline: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.10);
+  --s1: #2a78d6;
+  --s1-wash: rgba(42, 120, 214, 0.10);
+  /* Series 2/3 for multi-line charts. */
+  --s2: #dd8f2e;
+  --s3: #8a67c8;
+  --good: #0ca30c;
+  --good-text: #006300;
+  --warning: #fab219;
+  --critical: #d03b3b;
+  --radius: 10px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--page); color: var(--ink); font-size: 14px; line-height: 1.5; }
+button { font-family: inherit; }
+
+/* ---------- layout ---------- */
+.app { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 216px; flex: 0 0 216px; background: var(--surface);
+  border-right: 1px solid var(--border); padding: 20px 12px;
+  display: flex; flex-direction: column; gap: 2px;
+  position: sticky; top: 0; height: 100vh;
+}
+.app.bare .sidebar { display: none; }
+.app.bare .main { max-width: none; display: flex; align-items: center; justify-content: center; padding: 40px 20px; }
+.logo { display: flex; align-items: center; gap: 8px; padding: 0 10px 6px; }
+.logo b { font-size: 16px; letter-spacing: -0.2px; }
+.menu-backdrop { position: fixed; inset: 0; z-index: 29; }
+.nav-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 12px 10px 4px; }
+.nav a {
+  display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 7px;
+  color: var(--ink-2); text-decoration: none; font-weight: 450; cursor: pointer;
+}
+.nav a svg { opacity: 0.75; }
+.nav a:hover { background: var(--page); color: var(--ink); }
+.nav a.active { background: #eef4fc; color: #1c5cab; font-weight: 600; }
+.nav a.active svg { opacity: 1; }
+.side-bottom { margin-top: auto; }
+.gear-row { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 6px 3px; }
+.gear-btn {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 8px;
+  width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; color: var(--ink-2);
+}
+.gear-btn:hover { background: var(--page); color: var(--ink); }
+.gear-btn.active { background: #eef4fc; border-color: rgba(42, 120, 214, 0.35); color: #1c5cab; }
+/* The identity chip is a menu button — sign out lives in its menu. */
+.user-wrap { position: relative; min-width: 0; }
+.me {
+  font: inherit; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px;
+  background: none; border: 0; cursor: pointer; padding: 5px 7px; border-radius: 7px;
+}
+.me:hover { background: var(--page); color: var(--ink); }
+.avatar { width: 22px; height: 22px; flex: none; border-radius: 50%; background: #eef4fc; color: #1c5cab; font-size: 10.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
+/* User lists: the identity-chip avatar, carrying the user's profile photo
+   when one was sent, initials otherwise, and an empty muted circle for a
+   user with no profile at all. */
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar.none { background: var(--grid); }
+.avatar.lg { width: 34px; height: 34px; font-size: 13px; }
+.user-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; vertical-align: middle; }
+.user-name .handle { color: var(--muted); font-size: 12px; font-weight: 400; }
+.user-menu {
+  position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 30; min-width: 168px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(11, 11, 11, 0.14); padding: 4px;
+}
+.user-menu .menu-label {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--muted); padding: 5px 8px 3px;
+}
+.user-menu button, .user-menu a {
+  display: flex; align-items: center; gap: 7px; width: 100%; border: 0; cursor: pointer;
+  background: transparent; text-align: left; padding: 6px 8px; border-radius: 6px;
+  font: inherit; font-size: 12.5px; color: var(--ink-2);
+}
+.user-menu button:hover, .user-menu a:hover { background: var(--page); color: var(--ink); }
+
+/* Auto side margins center the capped content between the sidebar and the
+   window edge on wide screens. */
+.main { flex: 1; padding: 28px 36px 64px; max-width: 1160px; margin: 0 auto; }
+
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 6px; }
+h1 { font-size: 21px; letter-spacing: -0.3px; font-weight: 650; display: flex; align-items: center; gap: 10px; }
+.page-sub { color: var(--ink-2); margin-bottom: 20px; }
+.crumb { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.crumb a { color: var(--muted); text-decoration: none; cursor: pointer; }
+.crumb a:hover { color: var(--ink-2); text-decoration: underline; }
+
+/* ---------- filter row ---------- */
+.filter-row { display: flex; align-items: center; gap: 8px; margin: 0 0 20px; }
+.seg { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
+.seg button {
+  border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--ink-2);
+}
+.seg button.on { background: #eef4fc; color: #1c5cab; font-weight: 600; }
+.filter-note { font-size: 12.5px; color: var(--muted); }
+
+/* ---------- cards ---------- */
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 18px 20px; margin-bottom: 18px;
+}
+.card h2 { font-size: 14px; font-weight: 650; margin-bottom: 2px; }
+.card .sub { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
+/* Settings → Storage's danger zone — delete all collected data: the one
+   card with a red frame and title, so it never reads as a routine setting;
+   the deleted/kept columns are reused inside the confirmation modal. */
+.card.danger { border-color: rgba(208, 59, 59, 0.45); }
+.card.danger h2 { color: var(--critical); }
+.danger-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 14px; font-size: 13px; }
+.danger-cols b { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
+.danger-cols ul { margin: 0; padding-left: 18px; color: var(--ink-2); }
+.danger-cols li { margin: 2px 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+.tile .label { font-size: 12.5px; color: var(--ink-2); }
+.tile .value { font-size: 26px; font-weight: 600; letter-spacing: -0.4px; margin-top: 2px; }
+.tile .delta { font-size: 12px; margin-top: 2px; color: var(--ink-2); }
+.tile .delta.up { color: var(--good-text); }
+.tile .delta.down { color: var(--critical); }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+
+/* ---------- tables ---------- */
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
+td { padding: 9px 10px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.rowlink { cursor: pointer; }
+tr.rowlink:hover td { background: var(--page); }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+.chip {
+  display: inline-block; font-size: 11.5px; padding: 2px 8px; border-radius: 20px;
+  background: var(--page); border: 1px solid var(--border); color: var(--ink-2);
+}
+.chip.blue { background: #eef4fc; border-color: rgba(42, 120, 214, 0.3); color: #1c5cab; }
+.chip.mini { font-size: 10.5px; padding: 1px 7px; }
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.status .ic { font-size: 12px; line-height: 1; }
+.status.good .ic { color: var(--good); }
+.status.warn .ic { color: var(--warning); }
+.status.crit .ic { color: var(--critical); }
+
+/* ---------- buttons & inputs ---------- */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--ink); border-radius: 8px; padding: 6px 13px;
+  font: inherit; font-size: 13px; font-weight: 550; cursor: pointer;
+}
+.btn:hover { background: var(--page); }
+.btn.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
+.btn.primary:hover { background: #256abf; }
+.btn.danger { color: var(--critical); border-color: rgba(208, 59, 59, 0.35); }
+.btn.danger:hover { background: rgba(208, 59, 59, 0.06); }
+.btn.small { padding: 3px 10px; font-size: 12px; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.field { margin-bottom: 14px; }
+.field label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
+.field input[type=text], .field input[type=email], .field input[type=url], .field input[type=password], .field input[type=number], .field textarea, .field select {
+  width: 100%; border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px;
+  font: inherit; font-size: 13.5px; background: var(--surface); color: var(--ink);
+}
+.field .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.check b { color: var(--ink); }
+/* Inside .field, the ".field label" block rule would otherwise beat
+   .check's flex layout and glue the checkbox to its text. */
+.field label.check { display: flex; font-size: 13px; font-weight: 400; margin-bottom: 0; }
+.kv { display: grid; grid-template-columns: 160px 1fr; row-gap: 8px; font-size: 13.5px; }
+.kv .k { color: var(--muted); }
+.banner {
+  display: flex; gap: 10px; align-items: flex-start; border-radius: 8px; padding: 11px 14px;
+  font-size: 13px; margin-bottom: 16px; border: 1px solid;
+}
+.banner.warn { background: rgba(250, 178, 25, 0.10); border-color: rgba(250, 178, 25, 0.45); color: #7a5200; }
+.banner.info { background: rgba(42, 120, 214, 0.07); border-color: rgba(42, 120, 214, 0.35); color: #1c5cab; }
+.search {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 8px;
+  padding: 6px 12px; font: inherit; font-size: 13px; color: var(--ink); width: 240px;
+}
+.search::placeholder { color: var(--muted); }
+a.link { color: #1c5cab; cursor: pointer; text-decoration: none; }
+a.link:hover { text-decoration: underline; }
+
+/* ---------- charts ---------- */
+.chart-wrap { position: relative; }
+.chart-wrap svg { display: block; width: 100%; height: auto; }
+.chart-tip {
+  position: fixed; z-index: 50; pointer-events: none;
+  background: var(--ink); color: #fff; border-radius: 7px; padding: 7px 10px;
+  font-size: 12px; line-height: 1.45; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); max-width: 260px;
+}
+.chart-tip .t-title { color: #c3c2b7; }
+.chart-tip .t-row { display: flex; align-items: center; gap: 6px; }
+.chart-tip .t-swatch { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto; }
+.chart-tip .t-val { font-weight: 600; margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
+
+/* ---------- settings layout ---------- */
+.settings-wrap { display: flex; gap: 26px; align-items: flex-start; }
+.subnav { width: 176px; flex: 0 0 176px; display: flex; flex-direction: column; gap: 2px; }
+.subnav a {
+  padding: 7px 10px; border-radius: 7px; color: var(--ink-2); cursor: pointer;
+  font-size: 13.5px; text-decoration: none;
+}
+.subnav a:hover { background: var(--surface); color: var(--ink); }
+.subnav a.on { background: #eef4fc; color: #1c5cab; font-weight: 600; }
+.subnav .note { font-size: 11.5px; color: var(--muted); padding: 12px 10px 0; }
+/* A scope's heading: which settings follow (project or organization)
+   and whose they are. */
+.subnav .group { display: flex; flex-direction: column; gap: 1px; padding: 16px 10px 5px; min-width: 0; }
+.subnav .group:first-child { padding-top: 2px; }
+.subnav .group .scope {
+  font-size: 10.5px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.subnav .group .name { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-content { flex: 1; min-width: 0; }
+
+/* ---------- auth cards ---------- */
+.auth-card {
+  width: 420px; max-width: 100%; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; padding: 30px 32px; box-shadow: 0 10px 34px rgba(11, 11, 11, 0.06);
+}
+.auth-card .logo { padding: 0 0 4px; }
+.auth-card h1 { font-size: 19px; margin-bottom: 4px; }
+.auth-card .sub { font-size: 13px; color: var(--ink-2); margin-bottom: 20px; }
+.auth-foot { font-size: 12px; color: var(--muted); margin-top: 16px; text-align: center; }
+
+/* ---------- advanced / tucked-away ---------- */
+details.advanced { margin-top: 6px; }
+details.advanced summary {
+  cursor: pointer; font-size: 12.5px; color: var(--muted); list-style: none; user-select: none;
+}
+details.advanced summary::before { content: "▸ "; }
+details.advanced[open] summary::before { content: "▾ "; }
+details.advanced .adv-body {
+  margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px;
+  background: var(--surface);
+}
+
+/* ---------- modal ---------- */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(11, 11, 11, 0.35); z-index: 40;
+  display: flex; align-items: flex-start; justify-content: center; padding: 60px 20px;
+}
+.modal {
+  background: var(--surface); border-radius: 12px; width: 540px; max-width: 100%;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.22); padding: 22px 24px; max-height: 82vh; overflow-y: auto;
+}
+.modal.wide { width: 680px; }
+.modal h2 { font-size: 16px; margin-bottom: 2px; }
+.modal .sub { font-size: 12.5px; color: var(--muted); margin-bottom: 16px; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+/* ---------- misc ---------- */
+.empty-row { color: var(--muted); text-align: center; padding: 18px; }
+/* Loading placeholders: revealed only after a beat, so fast loads
+   never flash the text. Pages render <Loading/>; tables put the class on
+   their placeholder row alongside .empty-row. */
+.loading { opacity: 0; animation: loading-in 0.2s ease 0.35s forwards; }
+div.loading { color: var(--muted); text-align: center; padding: 56px 0; font-size: 13.5px; }
+@keyframes loading-in { to { opacity: 1; } }
+.props-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+
+/* Legend row above a multi-series chart. */
+.legend { display: flex; gap: 16px; align-items: center; margin: 2px 0 6px; font-size: 12.5px; color: var(--ink-2); }
+.legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+
+/* Getting-started hero: replaces the whole report body when a screen has
+   no data of its kind — visually distinct from report cards (accent-washed,
+   dashed border, centered), so an unconfigured screen reads as onboarding,
+   not as an empty report. */
+.getting-started {
+  text-align: center; margin-bottom: 14px;
+  background: linear-gradient(180deg, #f2f7fe 0%, var(--surface) 100%);
+  border: 1.5px dashed #b7cfee; border-radius: 14px;
+  padding: 44px 32px 36px;
+}
+.gs-ic {
+  width: 48px; height: 48px; margin: 0 auto 16px; border-radius: 13px;
+  background: var(--s1); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 18px var(--s1-wash);
+}
+.getting-started h2 { font-size: 18px; letter-spacing: -0.2px; margin-bottom: 6px; }
+.gs-lead { color: var(--ink-2); font-size: 13.5px; max-width: 620px; margin: 0 auto 18px; }
+.gs-note { color: var(--muted); font-size: 12.5px; max-width: 620px; margin: 0 auto; }
+.snippet {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px; line-height: 1.55; color: var(--ink);
+  background: var(--page); border: 1px solid var(--border); border-radius: 8px;
+  padding: 12px 14px; margin: 4px 0 12px; overflow-x: auto; white-space: pre;
+}
+
+/* ---------- welcome screen ----------
+   The one deliberately marketing-styled screen: full-page feature pitch on
+   first sign-in, each module a selectable card. Same tokens as everything
+   else — bigger type and softer shadows are the only indulgence. */
+.welcome { min-height: 100vh; background: var(--page); padding: 52px 24px 72px; }
+.welcome-inner { max-width: 980px; margin: 0 auto; text-align: center; }
+.welcome .logo { justify-content: center; margin-bottom: 28px; }
+.welcome h1 { font-size: 30px; letter-spacing: -0.5px; margin-bottom: 10px; display: block; text-align: center; }
+.welcome-sub { color: var(--ink-2); font-size: 15px; max-width: 640px; margin: 0 auto 36px; }
+.feat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; text-align: left; }
+@media (max-width: 860px) { .feat-grid { grid-template-columns: 1fr; } }
+.feat-card {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  background: var(--surface); border: 1.5px solid var(--border); border-radius: 14px;
+  padding: 24px 24px 22px; cursor: pointer; text-align: left; font: inherit;
+  transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+.feat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(11, 11, 11, 0.07); }
+.feat-card.on { border-color: var(--s1); box-shadow: 0 6px 20px var(--s1-wash); }
+.feat-check {
+  position: absolute; top: 16px; right: 16px; width: 22px; height: 22px; border-radius: 50%;
+  border: 1.5px solid var(--border); background: var(--page);
+  display: flex; align-items: center; justify-content: center;
+}
+.feat-card.on .feat-check { background: var(--s1); border-color: var(--s1); }
+.feat-ic {
+  width: 44px; height: 44px; border-radius: 12px; background: var(--s1-wash); color: var(--s1);
+  display: flex; align-items: center; justify-content: center; margin-bottom: 2px;
+}
+.feat-ic svg { width: 24px; height: 24px; }
+.feat-title { font-size: 17px; font-weight: 650; color: var(--ink); }
+.feat-tagline { font-size: 13.5px; font-weight: 550; color: var(--s1); margin-top: -5px; }
+.feat-desc { font-size: 13px; color: var(--ink-2); }
+.feat-list { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 14px; margin-top: 6px; width: 100%; }
+.feat-list > span { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.feat-req { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.feat-card:not(.on) .feat-ic { background: rgba(11, 11, 11, 0.05); color: var(--muted); }
+.feat-card:not(.on) .feat-title, .feat-card:not(.on) .feat-tagline,
+.feat-card:not(.on) .feat-desc, .feat-card:not(.on) .feat-list > span { color: var(--muted); }
+.welcome-cta { margin-top: 32px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.welcome-cta .btn.primary { font-size: 14.5px; padding: 10px 28px; }
+.welcome-note { font-size: 12.5px; color: var(--muted); }
+
+/* ---------- sidebar, getting started, pipeline ---------- */
+
+/* The project name under the brand in the sidebar. `flex: none` matters:
+   the sidebar is a 100vh flex column, and an overflow-hidden child is the
+   one item flexbox may shrink below its content — on a short window the
+   line would be squeezed to a sliver while the nav overflows. */
+.sidebar .project {
+  flex: none;
+  font-size: 12.5px; font-weight: 500; color: var(--ink-2); padding: 0 10px 10px; margin-top: -4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* The project switcher under the brand: organization over project, a
+   click lists every project the account can open. */
+.switch-wrap { position: relative; flex: none; padding: 0 4px 10px; margin-top: -4px; }
+.project-switch {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 6px; width: 100%;
+  background: none; border: 1px solid transparent; border-radius: 7px; padding: 5px 6px; cursor: pointer;
+  text-align: left; font: inherit; color: var(--ink-2);
+}
+.project-switch:hover { background: var(--page); border-color: var(--border); }
+.project-switch .org { grid-column: 1; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-switch .name { grid-column: 1; font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-switch .caret { grid-column: 2; grid-row: 1 / span 2; color: var(--muted); }
+.switch-menu {
+  position: absolute; top: calc(100% - 6px); left: 4px; right: 4px; z-index: 30; max-height: 60vh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(11, 11, 11, 0.14); padding: 4px;
+}
+.switch-menu .menu-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 7px 8px 3px; }
+.switch-menu a, .switch-menu button {
+  display: block; width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer;
+  padding: 6px 8px; border-radius: 6px; font: inherit; font-size: 12.5px; color: var(--ink-2); text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.switch-menu a:hover, .switch-menu button:hover { background: var(--page); color: var(--ink); }
+.switch-menu a.on { background: #eef4fc; color: #1c5cab; font-weight: 600; }
+.switch-menu .add { color: var(--muted); font-size: 12px; }
+
+/* The nav is the sidebar's only scrolling region: on a window shorter than
+   the list, favorites and model links scroll while the brand, the project
+   line and the bottom controls (identity chip, settings gear) stay put. */
+.sidebar .logo { flex: none; }
+.sidebar .nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.sidebar .side-bottom { flex: none; }
+
+/* Getting-started hero additions: the create-your-first-app call to
+   action. */
+.gs-cta { margin-top: 16px; }
+a.btn { text-decoration: none; }
+
+/* Pipeline flow on Settings → Storage: stage boxes joined by links, the
+   second link forking into processed / failed; links animate while
+   draining; a proportional bar sums it up. */
+.pipe { display: grid; grid-template-columns: 1fr 56px 1fr 56px 1fr; grid-template-rows: 1fr 1fr; margin-top: 4px; }
+.pipe-stage {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 12px 14px; display: flex; flex-direction: column; justify-content: center; min-width: 0;
+}
+.pipe-stage.tall { grid-row: 1 / span 2; }
+.pipe-stage.top { margin-bottom: 5px; }
+.pipe-stage.bottom { margin-top: 5px; }
+.pipe-stage .label { font-size: 12px; color: var(--ink-2); }
+.pipe-stage .value { font-size: 22px; font-weight: 600; letter-spacing: -0.3px; margin-top: 1px; font-variant-numeric: tabular-nums; }
+.pipe-stage .delta { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.pipe-stage.busy { border-color: rgba(42, 120, 214, 0.45); background: #f4f8fe; }
+.pipe-stage.busy .value { color: #1c5cab; }
+.pipe-stage.good { border-color: rgba(12, 163, 12, 0.35); }
+.pipe-stage.good .value { color: var(--good-text); }
+.pipe-stage.bad { border-color: rgba(208, 59, 59, 0.4); }
+.pipe-stage.bad .value { color: var(--critical); }
+.pipe-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--s1);
+  margin-left: 6px; vertical-align: 1px; animation: pipe-pulse 1.2s ease-in-out infinite;
+}
+@keyframes pipe-pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
+/* Class names are prefixed throughout: a bare "main" on the arrow would
+   match the layout's .main rule and inflate it. */
+.pipe-link { grid-row: 1 / span 2; position: relative; }
+.pipe-link svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: block; }
+.pipe-link path { fill: none; stroke: var(--baseline); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.pipe-link path.pipe-path-side { stroke-dasharray: 2 3; }
+.pipe-link.flow path.pipe-path-lead { stroke: var(--s1); stroke-dasharray: 5 4; animation: pipe-flow 0.9s linear infinite; }
+@keyframes pipe-flow { to { stroke-dashoffset: -18; } }
+.pipe-arrow {
+  position: absolute; right: 0; width: 0; height: 0; transform: translateY(-50%);
+  border-top: 4.5px solid transparent; border-bottom: 4.5px solid transparent; border-left: 7px solid var(--baseline);
+}
+.pipe-link.flow .pipe-arrow-lead { border-left-color: var(--s1); }
+.pipe-bar-wrap { grid-column: 1 / -1; margin-top: 16px; }
+.pipe-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--grid); }
+.pipe-bar span { display: block; height: 100%; transition: width 0.6s ease; }
+.pipe-bar .ok { background: var(--good); }
+.pipe-bar .bad { background: var(--critical); }
+.pipe-bar .wait { background: var(--s1); }
+.pipe-legend { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
+.pipe-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.pipe-legend i.ok { background: var(--good); }
+.pipe-legend i.bad { background: var(--critical); }
+.pipe-legend i.wait { background: var(--s1); }
+
+/* The identity menu's Documentation link reads like its buttons. */
+.user-menu a { text-decoration: none; display: block; }
+
+/* Getting-started heroes: no code on a report page — what the screen will
+   show, and the ways in as links to the docs site. Two columns on wide
+   screens, stacked on narrow ones. */
+.gs-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 32px; max-width: 840px; margin: 8px auto 22px; text-align: left; }
+@media (max-width: 860px) { .gs-cols { grid-template-columns: 1fr; } }
+.gs-h { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+.gs-benefits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.gs-benefits li { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--ink-2); line-height: 1.45; }
+.gs-check {
+  flex: none; width: 18px; height: 18px; border-radius: 50%; margin-top: 1px;
+  background: var(--s1-wash); color: var(--s1); font-size: 11px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.gs-ways { display: flex; flex-direction: column; gap: 8px; }
+.gs-way {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 14px;
+  border: 1.5px solid var(--border); border-radius: 10px; background: var(--surface);
+  text-decoration: none; color: inherit;
+  transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease;
+}
+.gs-way:hover { border-color: var(--s1); transform: translateY(-1px); box-shadow: 0 6px 16px var(--s1-wash); }
+.gs-way b { font-size: 13.5px; color: var(--ink); }
+.gs-way b::after { content: ' →'; color: var(--s1); }
+.gs-way span { font-size: 12.5px; color: var(--muted); }
+.gs-note .link { white-space: nowrap; }
+.gs-more { font-size: 12.5px; color: var(--muted); margin-top: 10px; line-height: 1.45; }
+
+/* Settings → Logs: the received log's expanded row — the payload
+   pretty-printed, the item's bookkeeping beneath it. */
+.log-detail td { background: var(--page); padding: 12px 14px 10px; }
+.log-detail .snippet { margin: 0 0 8px; max-height: 360px; overflow: auto; background: var(--surface); }
+.snippet.wrap { white-space: pre-wrap; word-break: break-word; }
+.log-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.log-meta b { font-weight: 500; color: var(--ink-2); }
+
+/* ---------- API-key modal (Settings → Apps) ----------
+   The connection details as plain values with a copy button each, then the
+   chosen way in with its guide and its code (always shown, in a wider
+   modal so it wraps less), the AI prompt, and the rotate
+   action set apart at the bottom. */
+.key-step { font-size: 13px; font-weight: 600; color: var(--ink); margin: 18px 0 8px; }
+.modal .sub + .key-step { margin-top: 0; }
+.copy-row { display: flex; gap: 8px; align-items: center; }
+.copy-row input { flex: 1; min-width: 0; }
+.key-way { font-size: 13px; color: var(--ink-2); margin-bottom: 8px; }
+.key-code { margin: 0 0 8px; }
+/* The AI prompt: a callout on the accent wash under the code,
+   the prompt itself shown in a capped, scrolling snippet so people can read
+   what they paste. */
+.ai-box { margin: 18px 0 14px; padding: 14px 16px; border: 1px solid rgba(42, 120, 214, 0.28); border-radius: 10px; background: var(--s1-wash); }
+.ai-head { display: flex; gap: 12px; align-items: flex-start; }
+.ai-ic { flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--s1); color: #fff; display: flex; align-items: center; justify-content: center; }
+.ai-title { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+.ai-title b { display: block; font-size: 13px; color: var(--ink); margin-bottom: 2px; }
+.ai-head .btn { flex: none; }
+.ai-prompt { max-height: 190px; overflow-y: auto; margin: 12px 0 8px; background: var(--surface); }
+@media (max-width: 600px) {
+  .ai-head { flex-wrap: wrap; }
+  .ai-title { flex-basis: calc(100% - 42px); }
+  .ai-head .btn { margin-left: 42px; }
+}
+.key-rotate { margin-top: 18px; padding-top: 2px; border-top: 1px solid var(--border); }
+.key-rotate .banner { margin-bottom: 10px; }
+/* A hint outside a .field (the more-SDKs line, the rotate note) reads like
+   one inside it. */
+.modal .hint { font-size: 12px; color: var(--muted); }
+
+/* Property links: the edit-event modal's per-key "Links to" picker sits
+   in the property row beside the Report toggle, so it opts out of the
+   full-width .field select rule; the suggestion for a key that reads like
+   a model's ID is a muted line under the row. */
+.field select.prop-link { width: 190px; padding: 3px 8px; font-size: 12.5px; }
+.prop-suggest { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+/* The page that belongs to no project (the account page): a top bar
+   instead of the sidebar. */
+.platform { min-height: 100vh; background: var(--page); }
+.platform-bar {
+  display: flex; align-items: center; gap: 18px; padding: 10px 24px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.platform-bar .logo { padding: 0; text-decoration: none; color: var(--ink); }
+.platform-bar .who { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.platform .main { margin: 0 auto; }
+
+.muted { color: var(--muted); }
+
+/* ---------- captcha (Turnstile) ---------- */
+.captcha { margin: 2px 0 14px; min-height: 65px; }
