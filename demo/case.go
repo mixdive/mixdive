@@ -34,8 +34,7 @@ import (
 //     references from several apps.
 //   - Web analytics: devices and sessions with technology, geography,
 //     language, referrers and UTM campaigns on a schedule, page views with
-//     titles, session-end beacons (some lost), new vs returning visitors,
-//     anonymous browsing claimed by a later sign-in.
+//     titles, session-end beacons (some lost), new vs returning visitors.
 //   - Core: an organization with two projects (the store, and a wholesale
 //     project created this week that has not chosen its modules or sent
 //     anything yet), four members across the three roles, six apps across

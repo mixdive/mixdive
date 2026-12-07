@@ -9,7 +9,7 @@ web: ## Build the React app into web/dist (embedded by go build)
 run: ## Run the server (expects MongoDB at MONGODB_URI or localhost:27017)
 	go run .
 
-demo: ## Run the server in demo mode: a sample company in the mixdive-demo database
+demo: ## Run the server in demo mode: a read-only sample company from memory, no MongoDB
 	IS_DEMO=1 go run .
 
 test: ## Run Go tests

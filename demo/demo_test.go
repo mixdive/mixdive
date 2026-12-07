@@ -1,536 +1,743 @@
-package demo
-
-// The MongoDB-backed tests use MIXDIVE_TEST_MONGODB_URI (default
-// mongodb://localhost:27017) with a throwaway database each, and skip when
-// nothing answers — like the worker and server suites.
+package demo_test
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
+	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"go.mongodb.org/mongo-driver/bson"
 
-	"github.com/mixdive/mixdive/handlers"
+	"github.com/mixdive/mixdive/demo"
 	"github.com/mixdive/mixdive/models"
 	"github.com/mixdive/mixdive/module"
 	"github.com/mixdive/mixdive/modules/entities"
 	"github.com/mixdive/mixdive/modules/events"
 	"github.com/mixdive/mixdive/modules/users"
 	"github.com/mixdive/mixdive/modules/webstats"
-	"github.com/mixdive/mixdive/queue"
 	"github.com/mixdive/mixdive/server"
-	"github.com/mixdive/mixdive/store"
 )
 
-// ---- the sample itself (no database) ----
+// The sample's fixed ids, as case.go states them.
+const (
+	orgId       = "0199a1de-0000-7000-8000-acme0000000a"
+	storeId     = "0199a1de-0000-7000-8000-acme00000001"
+	wholesaleId = "0199a1de-0000-7000-8000-acme00000002"
+)
 
+func registry() *module.Registry {
+	return module.NewRegistry(events.Mod(nil), webstats.Mod(nil), users.Mod(nil), entities.Mod(nil))
+}
+
+func newServer(t *testing.T) (*httptest.Server, *demo.Source) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	src := demo.NewSource()
+	srv := httptest.NewServer(demo.Server(registry(), src))
+	t.Cleanup(srv.Close)
+	return srv, src
+}
+
+// projectHeader sends the project every console request inside a project
+// names, as the console does.
+type projectHeader struct {
+	project string
+	next    http.RoundTripper
+}
+
+func (p *projectHeader) RoundTrip(r *http.Request) (*http.Response, error) {
+	if p.project != "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("X-Project-Id", p.project)
+	}
+	return p.next.RoundTrip(r)
+}
+
+// login returns a client signed in as the member with this email, sending
+// the store project's id.
+func login(t *testing.T, srv *httptest.Server, email string) (*http.Client, *projectHeader) {
+	t.Helper()
+	ph := &projectHeader{project: storeId, next: http.DefaultTransport}
+	cl := &http.Client{Jar: &cookieJar{}, Transport: ph}
+	res, err := cl.Post(srv.URL+"/api/auth/login", "application/json",
+		strings.NewReader(`{"email":"`+email+`","password":"`+demo.Password+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("sign-in as %s: %d", email, res.StatusCode)
+	}
+	return cl, ph
+}
+
+func get(t *testing.T, cl *http.Client, url string) (int, map[string]any) {
+	t.Helper()
+	res, err := cl.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatalf("%s: %v", url, err)
+	}
+	return res.StatusCode, body
+}
+
+func TestDatasetShape(t *testing.T) {
+	src := demo.NewSource()
+	ds := src.Dataset()
+	if len(ds.Projects) < 2 || ds.ServerUrl == "" || len(ds.Accounts) == 0 || len(ds.Apps) == 0 {
+		t.Fatal("the sample lacks projects, a server URL, members or apps")
+	}
+	for _, a := range ds.Apps {
+		if a.ProjectId != ds.Projects[0].Id {
+			t.Fatalf("app %q belongs to project %q, want the store's", a.Name, a.ProjectId)
+		}
+	}
+	if len(ds.Occurrences) == 0 || len(ds.Users) == 0 || len(ds.Entities) == 0 || len(ds.Sessions) == 0 {
+		t.Fatal("the sample lacks events, users, records or sessions")
+	}
+	apps := map[string]bool{}
+	for _, a := range ds.Apps {
+		apps[a.Id] = true
+	}
+	people := map[string]bool{}
+	for _, u := range ds.Users {
+		people[u.UserId] = true
+	}
+	platforms, keys := map[string]bool{}, map[string]bool{}
+	var withDevice, withMeasure, multiUser, withRefs int
+	for _, o := range ds.Occurrences {
+		if !apps[o.AppId] {
+			t.Fatalf("event %s names unknown app %s", o.Id, o.AppId)
+		}
+		platforms[string(o.Platform)] = true
+		keys[o.EventKey] = true
+		for _, u := range o.Users {
+			if !people[u.Id] {
+				t.Fatalf("event %s relates unknown user %s", o.Id, u.Id)
+			}
+		}
+		if o.DeviceId != "" {
+			withDevice++
+		}
+		if o.Count > 1 || o.Sum != 0 || o.Duration > 0 {
+			withMeasure++
+		}
+		if len(o.Users) > 1 {
+			multiUser++
+		}
+		if len(o.Models) > 0 {
+			withRefs++
+		}
+	}
+	for _, p := range []string{"web", "ios", "android", "backend", "other"} {
+		if !platforms[p] {
+			t.Errorf("no event on platform %s", p)
+		}
+	}
+	for _, k := range []string{"login", "sign_up", "page_view", "session_end"} {
+		if !keys[k] {
+			t.Errorf("built-in event %s never occurs", k)
+		}
+	}
+	if withDevice == 0 || withMeasure == 0 || multiUser == 0 || withRefs == 0 {
+		t.Errorf("feature coverage: device=%d measures=%d multi-user=%d refs=%d", withDevice, withMeasure, multiUser, withRefs)
+	}
+	var hidden, favorite, flagged int
+	for _, e := range ds.Events {
+		if e.Hidden {
+			hidden++
+		}
+		if e.Favorite {
+			favorite++
+		}
+		flagged += len(e.ReportProperties)
+	}
+	if hidden == 0 || favorite == 0 || flagged == 0 {
+		t.Errorf("console coverage: hidden=%d favorite=%d flagged properties=%d", hidden, favorite, flagged)
+	}
+}
+
+// TestGenerationIsDeterministic: one day always generates the same sample,
+// so every screen agrees with every other across requests and instances,
+// and the people stay the same people as the days go by.
 func TestGenerationIsDeterministic(t *testing.T) {
 	day := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
-	a, b := generate(day), generate(day)
-	if len(a.Occurrences) == 0 || len(a.Occurrences) != len(b.Occurrences) || len(a.Entities) != len(b.Entities) || len(a.Users) != len(b.Users) {
-		t.Fatalf("two generations of one day differ: %d/%d events, %d/%d records, %d/%d users",
-			len(a.Occurrences), len(b.Occurrences), len(a.Entities), len(b.Entities), len(a.Users), len(b.Users))
+	gen := demo.NewSource().Generate
+	a, b := gen(day), gen(day)
+	if len(a.Occurrences) == 0 || len(a.Occurrences) != len(b.Occurrences) || len(a.Users) != len(b.Users) {
+		t.Fatalf("two generations of one day differ: %d/%d events, %d/%d users",
+			len(a.Occurrences), len(b.Occurrences), len(a.Users), len(b.Users))
 	}
 	for i := range a.Occurrences {
 		if a.Occurrences[i].Id != b.Occurrences[i].Id || !a.Occurrences[i].Timestamp.Equal(b.Occurrences[i].Timestamp) {
 			t.Fatalf("event %d differs between two generations of one day", i)
 		}
 	}
-}
-
-// TestIdsNeverNameTwoFacts generates two consecutive days and cuts the
-// first day's sample where a send could have stopped: everything the next
-// day's sample sends after the cut must carry ids that name nothing the
-// first already sent — or the worker would read a new event as a retry of
-// an old one, and a new ticket as an old ticket.
-func TestIdsNeverNameTwoFacts(t *testing.T) {
-	for _, base := range []string{"2026-09-12", "2026-11-20", "2026-12-05"} {
-		d1, _ := time.Parse("2006-01-02", base)
-		g1, g2 := generate(d1), generate(d1.AddDate(0, 0, 1))
-		for _, h := range []int{6, 15, 23} {
-			cut := d1.Add(time.Duration(h) * time.Hour)
-			sent := map[string]string{}
-			for _, o := range g1.Occurrences {
-				if !o.Timestamp.After(cut) {
-					sent[o.Id] = o.EventKey + o.Timestamp.String()
-				}
-			}
-			records := map[string]bool{}
-			for _, e := range g1.Entities {
-				if !e.FirstSeen.After(cut) {
-					records[e.ModelKey+"|"+e.EntityId] = true
-				}
-			}
-			for _, o := range g2.Occurrences {
-				if v, ok := sent[o.Id]; ok && o.Timestamp.After(cut) && v != o.EventKey+o.Timestamp.String() {
-					t.Errorf("%s, cut at %02d:00: event %s reuses the id of another event already sent", base, h, o.Id)
-				}
-			}
-			for _, e := range g2.Entities {
-				if e.FirstSeen.After(cut) && records[e.ModelKey+"|"+e.EntityId] {
-					t.Errorf("%s, cut at %02d:00: new record %s/%s reuses the id of one already sent", base, h, e.ModelKey, e.EntityId)
-				}
-			}
+	before := map[string]bool{}
+	for _, u := range gen(day.AddDate(0, 0, -1)).Users {
+		before[u.UserId] = true
+	}
+	changed := 0
+	for _, u := range a.Users {
+		if !before[u.UserId] {
+			changed++
 		}
 	}
-}
-
-func TestPhotoURL(t *testing.T) {
-	base := "http://localhost:8080"
-	for _, c := range []struct{ stated, base, want string }{
-		{"https://avatars.acme-ecommerce.example/ada.lovelace.png", base, base + "/demo/photos/ada.lovelace.svg"},
-		{"https://avatars.acme-ecommerce.example/staff/nadia.png", base + "/", base + "/demo/photos/staff-nadia.svg"},
-		{"https://avatars.acme-ecommerce.example/ada.png", "", "https://avatars.acme-ecommerce.example/ada.png"},
-		{"https://cdn.example.com/ada.png", base, "https://cdn.example.com/ada.png"},
-		{"https://avatars.acme-ecommerce.example/Bad Name.png", base, "https://avatars.acme-ecommerce.example/Bad Name.png"},
-	} {
-		if got := photoURL(c.stated, c.base); got != c.want {
-			t.Errorf("photoURL(%q, %q) = %q, want %q", c.stated, c.base, got, c.want)
-		}
+	if changed > 40 {
+		t.Errorf("%d of %d users are new between consecutive days", changed, len(a.Users))
 	}
 }
 
-// ---- demo mode in a database ----
-
-// testStore opens a throwaway database with the modules' indexes, as
-// main.go prepares one.
-func testStore(t *testing.T) (*store.Store, *module.Registry) {
+// productionRoutes are the real server's routes. Building the router reads
+// no database, so it needs none.
+func productionRoutes(t *testing.T) gin.RoutesInfo {
 	t.Helper()
-	uri := os.Getenv("MIXDIVE_TEST_MONGODB_URI")
-	if uri == "" {
-		uri = "mongodb://localhost:27017"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	s, err := store.ConnectDB(ctx, uri, fmt.Sprintf("mixdive_test_%d", time.Now().UnixNano()))
-	if err != nil {
-		t.Skipf("MongoDB not reachable at %s (set MIXDIVE_TEST_MONGODB_URI): %v", uri, err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = s.Database().Drop(ctx)
-		_ = s.Client.Disconnect(ctx)
-	})
-	// The three seconds above only ask whether MongoDB is there; creating
-	// a fresh database's indexes can take longer on a cold server.
-	ictx, icancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer icancel()
-	reg := module.NewRegistry(events.Mod(s), webstats.Mod(s), users.Mod(s), entities.Mod(s))
-	if err := reg.EnsureIndexes(ictx, s.Database()); err != nil {
-		t.Fatal(err)
-	}
-	return s, reg
+	gin.SetMode(gin.TestMode)
+	return server.New(nil, nil, registry(), server.Options{}).Routes()
 }
 
-// testClock is a settable time for Options.Now.
-type testClock struct{ t time.Time }
-
-func (c *testClock) now() time.Time { return c.t }
-
-// storeCount counts a store-project collection's documents.
-func storeCount(t *testing.T, s *store.Store, col string, filter bson.M) int64 {
-	t.Helper()
-	n, err := s.Data(store.Scope{ProjectId: storeProjectId}).C(col).CountDocuments(context.Background(), filter)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
+// fillPath gives a route's parameters values the sample has.
+func fillPath(p string) string {
+	return strings.NewReplacer(
+		":orgId", orgId, ":accountId", "x", ":id", "x", ":key", "login", ":prop", "method",
+	).Replace(p)
 }
 
-// eventsBetween counts the sample's events after from and up to to, leaving
-// out the apps skip names.
-func eventsBetween(ds *Dataset, from, to time.Time, skip ...string) int64 {
-	var n int64
-outer:
-	for _, o := range ds.Occurrences {
-		if !o.Timestamp.After(from) || o.Timestamp.After(to) {
+// TestServesEveryReadRoute holds the price of serving without a database:
+// every read route the real server has must have its demo twin, so a new
+// screen cannot ship with a demo that answers it with a 404.
+func TestServesEveryReadRoute(t *testing.T) {
+	served := map[string]bool{}
+	for _, r := range demo.Server(registry(), demo.NewSource()).Routes() {
+		served[r.Method+" "+r.Path] = true
+	}
+	n := 0
+	for _, r := range productionRoutes(t) {
+		if r.Method != http.MethodGet {
 			continue
-		}
-		for _, a := range skip {
-			if o.AppId == a {
-				continue outer
-			}
 		}
 		n++
-	}
-	return n
-}
-
-// TestEveryMomentIsSentOnce follows a demo through a start, ticks, a
-// restart, a switched-off app and a new day, and counts the events the
-// worker stored against the sample's own: every event of the sample is
-// stored exactly once, whichever send carried it.
-func TestEveryMomentIsSentOnce(t *testing.T) {
-	s, reg := testStore(t)
-	ctx := context.Background()
-	t0 := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
-	c := &testClock{t: t0}
-	opts := Options{Days: 2, Now: c.now, Logf: t.Logf}
-	d, err := Start(ctx, s, reg, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	from := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
-	if got, want := storeCount(t, s, store.ColOccurrences, nil), eventsBetween(d.dataset(t0), from, t0); got != want || want == 0 {
-		t.Fatalf("after the start: %d events stored, the sample has %d", got, want)
-	}
-	if n := storeCount(t, s, store.ColIncomingEvents, bson.M{"status": models.QueueWaiting}); n != 0 {
-		t.Fatalf("Start returned with %d requests still waiting", n)
-	}
-
-	// Ticks send what happened since; a second tick at the same moment
-	// sends nothing, and neither does a restart.
-	c.t = t0.Add(5 * time.Hour)
-	d.Tick(ctx)
-	if err := d.process(ctx); err != nil {
-		t.Fatal(err)
-	}
-	queued := storeCount(t, s, store.ColIncomingEvents, nil)
-	d.Tick(ctx)
-	if _, err := Start(ctx, s, reg, opts); err != nil {
-		t.Fatal(err)
-	}
-	if n := storeCount(t, s, store.ColIncomingEvents, nil); n != queued {
-		t.Fatalf("a second send of the same moment queued %d more requests", n-queued)
-	}
-	if got, want := storeCount(t, s, store.ColOccurrences, nil), eventsBetween(d.dataset(c.t), from, c.t); got != want {
-		t.Fatalf("after a tick: %d events stored, the sample has %d", got, want)
-	}
-
-	// An app an admin switches off stops sending; the next day's sample
-	// takes over at midnight.
-	// The legacy storefront the sample itself switched off still sends the
-	// history it sent while it was on; an app an admin switches off does
-	// not.
-	legacy := apps[5].Id
-	if sending, err := d.sendingApps(ctx, d.dataset(c.t)); err != nil || sending[legacy] == nil {
-		t.Fatalf("the sample's switched-off app is not sending its history (%v)", err)
-	}
-	before, t1 := storeCount(t, s, store.ColOccurrences, nil), c.t
-	iosQueued := storeCount(t, s, store.ColIncomingEvents, bson.M{"app_id": appIOS})
-	if _, err := s.Data(store.Scope{ProjectId: storeProjectId}).C(store.ColApps).UpdateOne(ctx,
-		bson.M{"_id": appIOS}, bson.M{"$set": bson.M{"active": false}}); err != nil {
-		t.Fatal(err)
-	}
-	c.t = time.Date(2026, 11, 21, 3, 0, 0, 0, time.UTC)
-	d.Tick(ctx)
-	if err := d.process(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := storeCount(t, s, store.ColOccurrences, nil)-before, eventsBetween(d.dataset(c.t), t1, c.t, appIOS); got != want || want == 0 {
-		t.Fatalf("across midnight: %d events stored, the next day's sample has %d", got, want)
-	}
-	if n := storeCount(t, s, store.ColIncomingEvents, bson.M{"app_id": appIOS}); n != iosQueued {
-		t.Fatalf("%d requests of the switched-off app were queued", n-iosQueued)
-	}
-	// The only failures are the sample's own malformed requests.
-	if n := storeCount(t, s, store.ColIncomingEvents, bson.M{"status": models.QueueFailed}); n == 0 {
-		t.Error("none of the sample's malformed requests failed")
-	}
-	cur, err := s.Data(store.Scope{ProjectId: storeProjectId}).C(store.ColIncomingEvents).Find(ctx, bson.M{"status": models.QueueFailed})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var failed []models.QueueItem
-	if err := cur.All(ctx, &failed); err != nil {
-		t.Fatal(err)
-	}
-	for _, it := range failed {
-		if !strings.HasPrefix(it.FailReason, "malformed") {
-			t.Errorf("a request failed for another reason: %s (%s)", it.FailReason, it.Body)
+		if !served[r.Method+" "+r.Path] {
+			t.Errorf("the demo does not serve %s %s", r.Method, r.Path)
 		}
+	}
+	if n < 25 {
+		t.Fatalf("only %d read routes found on the real server", n)
 	}
 }
 
-func TestRefusesARealInstallation(t *testing.T) {
-	s, reg := testStore(t)
-	ctx := context.Background()
-	if _, err := s.Platform(store.ColConfig).InsertOne(ctx, models.Configuration{
-		Id: models.ConfigurationId, Schema: models.PlatformSchema, ServerUrl: "https://analytics.example.com",
-		CreatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Start(ctx, s, reg, Options{Days: 1, Logf: t.Logf}); !errors.Is(err, ErrRealInstallation) {
-		t.Fatalf("Start on a real installation: %v, want ErrRealInstallation", err)
-	}
-	for _, col := range []string{store.ColAccounts, store.ColOrganizations, store.ColProjects} {
-		if n, _ := s.Platform(col).CountDocuments(ctx, bson.M{}); n != 0 {
-			t.Errorf("Start wrote %d documents into %s of a real installation", n, col)
-		}
-	}
-	if n := storeCount(t, s, store.ColIncomingEvents, nil); n != 0 {
-		t.Errorf("Start queued %d requests into a real installation", n)
-	}
-}
-
-// TestRestartWritesTheMembersAgain starts on a database an older build
-// filled, whose owner still has another email and a wrong password and whose
-// demo account is locked by failed sign-ins: the sign-in form's account must
-// work after the next start.
-func TestRestartWritesTheMembersAgain(t *testing.T) {
-	s, reg := testStore(t)
-	ctx := context.Background()
-	opts := Options{Days: 1, Logf: t.Logf}
-	first, err := Start(ctx, s, reg, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	accounts := first.dataset(first.now()).Accounts
-	owner := accounts[0].Account.Id
-	if _, err := s.Platform(store.ColAccounts).UpdateOne(ctx, bson.M{"_id": owner},
-		bson.M{"$set": bson.M{"email": "alex@acme-ecommerce.example", "password_hash": "x"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Platform(store.ColSignInFailures).InsertOne(ctx, bson.M{"_id": DemoEmail, "count": 10,
-		"since": time.Now().UTC(), "expires_at": time.Now().UTC().Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-
-	d, err := Start(ctx, s, reg, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gin.SetMode(gin.TestMode)
-	r := server.New(s, queue.New(s), reg, server.Options{Demo: d})
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/login",
-		strings.NewReader(`{"email":"`+DemoEmail+`","password":"`+Password+`"}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("sign-in with the filled-in account after a restart: %d %s", w.Code, w.Body)
-	}
-	if n, _ := s.Platform(store.ColAccounts).CountDocuments(ctx, bson.M{}); n != int64(len(accounts)) {
-		t.Errorf("%d accounts after the restart, the sample has %d", n, len(accounts))
-	}
-}
-
-// TestEveryScreenHasData walks every GET route of the real router as the
-// sample's owner and requires each to answer, and the analytics screens to
-// carry data.
-func TestEveryScreenHasData(t *testing.T) {
-	s, reg := testStore(t)
-	ctx := context.Background()
-	d, err := Start(ctx, s, reg, Options{Days: 3, PhotoBase: "http://localhost:8080", Logf: t.Logf})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gin.SetMode(gin.TestMode)
-	r := server.New(s, queue.New(s), reg, server.Options{Demo: d})
-
-	call := func(method, path, project string, cookie *http.Cookie, body string) (*httptest.ResponseRecorder, map[string]any) {
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		if project != "" {
-			req.Header.Set("X-Project-Id", project)
-		}
-		if cookie != nil {
-			req.AddCookie(cookie)
-		}
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-		var out map[string]any
-		_ = json.Unmarshal(w.Body.Bytes(), &out)
-		return w, out
-	}
-
-	// The sign-in form opens filled in with the demo account, and signing
-	// in with it works: it is the owner.
-	_, status := call(http.MethodGet, "/api/setup/status", "", nil, "")
-	offer, _ := status["demo"].(map[string]any)
-	if offer["email"] != DemoEmail || offer["password"] != Password || offer["company"] != Company {
-		t.Fatalf("the sign-in form is filled in with %v, want %s / %s", status["demo"], DemoEmail, Password)
-	}
-	w, _ := call(http.MethodPost, "/api/auth/login", "", nil, `{"email":"`+DemoEmail+`","password":"`+Password+`"}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("sign-in as the owner: %d %s", w.Code, w.Body)
-	}
-	var cookie *http.Cookie
-	for _, ck := range w.Result().Cookies() {
-		if ck.Name == handlers.SessionCookie {
-			cookie = ck
-		}
-	}
-
-	_, ul := call(http.MethodGet, "/api/users", storeProjectId, cookie, "")
-	userList, _ := ul["users"].([]any)
-	_, or := call(http.MethodGet, "/api/models/order/report", storeProjectId, cookie, "")
-	orders, _ := or["entities"].([]any)
-	if len(userList) == 0 || len(orders) == 0 {
-		t.Fatalf("%d users and %d orders listed", len(userList), len(orders))
-	}
-	userId := userList[0].(map[string]any)["id"].(string)
-	orderId := orders[0].(map[string]any)["id"].(string)
-
-	fill := func(path string) string {
-		var out []string
-		for _, seg := range strings.Split(path, "/") {
-			switch {
-			case seg == ":orgId":
-				seg = orgId
-			case seg == ":key" && strings.HasPrefix(path, "/api/models/"):
-				seg = mdOrder
-			case seg == ":key":
-				seg = evOrderCompleted
-			case seg == ":id" && strings.HasPrefix(path, "/api/users/"):
-				seg = userId
-			case seg == ":id" && strings.HasPrefix(path, "/api/models/"):
-				seg = orderId
-			case seg == ":id" && strings.HasPrefix(path, "/api/settings/apps/"):
-				seg = appWeb
-			case strings.HasPrefix(seg, ":"):
-				t.Fatalf("route %s: the walk does not know what to fill %s with", path, seg)
-			}
-			out = append(out, seg)
-		}
-		return strings.Join(out, "/")
-	}
-	answers := map[string]map[string]any{}
-	for _, rt := range r.Routes() {
-		if rt.Method != http.MethodGet || !strings.HasPrefix(rt.Path, "/api/") || rt.Path == "/api/tls/allow" {
-			continue
-		}
-		w, out := call(http.MethodGet, fill(rt.Path), storeProjectId, cookie, "")
-		if w.Code != http.StatusOK {
-			t.Errorf("GET %s: %d %s", rt.Path, w.Code, w.Body)
-		}
-		answers[rt.Path] = out
-	}
-
-	list := func(path, field string) []any {
-		v, _ := answers[path][field].([]any)
-		return v
-	}
-	for _, c := range []struct{ path, field string }{
-		{"/api/events", "events"}, {"/api/events/log", "log"}, {"/api/events/:key/log", "log"},
-		{"/api/events/:key/report", "top_users"}, {"/api/events/:key/report", "breakdowns"},
-		{"/api/users", "users"}, {"/api/models", "models"}, {"/api/models/:key/report", "entities"},
-		{"/api/reports/pages", "pages"}, {"/api/reports/technology", "browsers"},
-		{"/api/settings/apps", "apps"}, {"/api/queue/log", "log"}, {"/api/orgs/:orgId/members", "members"},
-	} {
-		if len(list(c.path, c.field)) == 0 {
-			t.Errorf("GET %s: no %s", c.path, c.field)
-		}
-	}
-	visitors := 0.0
-	for _, p := range list("/api/reports/visitors", "series") {
-		v, _ := p.(map[string]any)["total"].(float64)
-		visitors += v
-	}
-	if visitors == 0 {
-		t.Error("GET /api/reports/visitors: no visitors")
-	}
-	if n := len(list("/api/orgs/:orgId/members", "members")); n != 4 {
-		t.Errorf("%d members, want 4", n)
-	}
-
-	// The wholesale project waits for its welcome screen.
-	_, mods := call(http.MethodGet, "/api/modules", wholesaleProjectId, cookie, "")
-	if mods["chosen"] != false {
-		t.Errorf("the wholesale project's modules: %v, want not chosen yet", mods)
-	}
-
-	// The profile photos are drawn here; anything else is not.
-	w, _ = call(http.MethodGet, "/demo/photos/ada.lovelace.svg", "", nil, "")
-	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "image/svg+xml") || !strings.Contains(w.Body.String(), "<svg") {
-		t.Errorf("a photo: %d %s", w.Code, w.Header().Get("Content-Type"))
-	}
-	if w, _ = call(http.MethodGet, "/demo/photos/..%2Fetc.svg", "", nil, ""); w.Code != http.StatusNotFound {
-		t.Errorf("a bad photo name: %d, want 404", w.Code)
-	}
-
-	// Read-only: every change, from the console or through ingest, is
-	// refused before any handler runs, and nothing it aimed at moves. The
-	// parameters do not matter: the route alone decides.
-	open := map[string]bool{"POST /api/auth/login": true, "POST /api/auth/logout": true, "POST /api/tick": true}
-	queued := storeCount(t, s, store.ColIncomingEvents, nil)
+// TestWritesAreRefused sends every write route the real server has, with
+// the owner's session: each answers 403 with the demo marker, sign-in and
+// sign-out excepted.
+func TestWritesAreRefused(t *testing.T) {
+	srv, src := newServer(t)
+	cl, _ := login(t, srv, demo.DemoEmail)
 	writes := 0
-	for _, rt := range r.Routes() {
-		switch rt.Method {
+	for _, r := range productionRoutes(t) {
+		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 			continue
 		}
-		if open[rt.Method+" "+rt.Path] {
+		if r.Path == "/api/auth/login" || r.Path == "/api/auth/logout" {
 			continue
 		}
-		var segs []string
-		for _, seg := range strings.Split(rt.Path, "/") {
-			if strings.HasPrefix(seg, ":") || strings.HasPrefix(seg, "*") {
-				seg = "x"
-			}
-			segs = append(segs, seg)
-		}
-		w, out := call(rt.Method, strings.Join(segs, "/"), storeProjectId, cookie, `{"name":"Renamed","role":"owner"}`)
 		writes++
-		if w.Code != http.StatusForbidden || out["demo"] != true {
-			t.Errorf("%s %s: %d %s, want the demo's 403", rt.Method, rt.Path, w.Code, w.Body)
+		req, _ := http.NewRequest(r.Method, srv.URL+fillPath(r.Path), strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Api-Key", src.Dataset().Apps[0].APIKey)
+		res, err := cl.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&body)
+		res.Body.Close()
+		if res.StatusCode != http.StatusForbidden || body["demo"] != true || body["error"] != demo.ReadOnlyMessage {
+			t.Errorf("%s %s: want the demo's 403, got %d %v", r.Method, r.Path, res.StatusCode, body)
 		}
 	}
 	if writes < 20 {
-		t.Errorf("only %d write routes walked", writes)
+		t.Fatalf("only %d write routes found on the real server", writes)
 	}
-	if n := storeCount(t, s, store.ColIncomingEvents, nil); n != queued {
-		t.Errorf("the queue went from %d to %d items", queued, n)
+}
+
+// TestSignIn: the sign-in form opens filled in with the demo account and
+// its password, which sign in as the owner; a wrong password is a plain
+// 401; a member sees the reports but not the settings.
+func TestSignIn(t *testing.T) {
+	srv, src := newServer(t)
+	code, status := get(t, srv.Client(), srv.URL+"/api/setup/status")
+	offer, _ := status["demo"].(map[string]any)
+	if code != 200 || status["configured"] != true || offer["email"] != demo.DemoEmail ||
+		offer["password"] != demo.Password || offer["company"] != demo.Company {
+		t.Fatalf("setup status: %d %v", code, status)
 	}
-	if n, _ := s.Platform(store.ColAccounts).CountDocuments(ctx, bson.M{}); n != 4 {
-		t.Errorf("%d accounts after the writes, want 4", n)
+	if code, _ := get(t, srv.Client(), srv.URL+"/ready"); code != 200 {
+		t.Fatalf("ready: %d", code)
 	}
-	if n, _ := s.Platform(store.ColProjects).CountDocuments(ctx, bson.M{"$or": bson.A{
-		bson.M{"deleting_at": bson.M{"$exists": true}}, bson.M{"purging_at": bson.M{"$exists": true}},
-		bson.M{"name": "Renamed"},
-	}}); n != 0 {
-		t.Errorf("%d projects renamed or marked for deletion", n)
+
+	cl, _ := login(t, srv, demo.DemoEmail)
+	_, me := get(t, cl, srv.URL+"/api/auth/me")
+	orgs, _ := me["organizations"].([]any)
+	if len(orgs) != 1 || orgs[0].(map[string]any)["role"] != string(models.RoleOwner) || me["last_project_id"] != storeId {
+		t.Fatalf("me: %v", me)
 	}
-	// Signing in and out still work, and the minute tick, through which
-	// the demo sends its own traffic.
-	for route := range open {
-		method, path, _ := strings.Cut(route, " ")
-		body := ""
-		if path == "/api/auth/login" {
-			body = `{"email":"` + DemoEmail + `","password":"` + Password + `"}`
+
+	res, _ := srv.Client().Post(srv.URL+"/api/auth/login", "application/json",
+		strings.NewReader(`{"email":"`+demo.DemoEmail+`","password":"wrong"}`))
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a wrong password: %d, want 401", res.StatusCode)
+	}
+	if code, _ := get(t, srv.Client(), srv.URL+"/api/events"); code != http.StatusUnauthorized {
+		t.Errorf("events without a session: %d, want 401", code)
+	}
+
+	for _, a := range src.Dataset().Accounts {
+		if a.Role != models.RoleMember || !a.Active {
+			continue
 		}
-		if w, out := call(method, path, "", nil, body); w.Code >= 400 || out["demo"] == true {
-			t.Errorf("%s: %d %s, but a demo must take it", route, w.Code, w.Body)
+		member, _ := login(t, srv, a.Email)
+		if code, _ := get(t, member, srv.URL+"/api/settings/general"); code != http.StatusForbidden {
+			t.Errorf("a member's project settings: %d, want 403", code)
+		}
+		if code, _ := get(t, member, srv.URL+"/api/server"); code != http.StatusNotFound {
+			t.Errorf("a member's Settings → Server: %d, want 404", code)
+		}
+		if code, _ := get(t, member, srv.URL+"/api/events?days=30"); code != 200 {
+			t.Errorf("a member's events: %d, want 200", code)
+		}
+		return
+	}
+	t.Fatal("the sample has no active member to sign in as")
+}
+
+// TestEveryScreenHasData walks the read routes as the owner, following the
+// ids the lists return, and requires the screens to carry data.
+func TestEveryScreenHasData(t *testing.T) {
+	srv, src := newServer(t)
+	ds := src.Dataset()
+	cl, _ := login(t, srv, demo.DemoEmail)
+
+	var eventKey, userId, modelKey, entityId, appId string
+	for _, p := range []string{
+		"/api/project", "/api/modules", "/api/server", "/api/orgs/" + orgId + "/members",
+		"/api/events?days=30&kind=all", "/api/events?days=7&kind=hidden", "/api/events?days=90&kind=favorite",
+		"/api/events/log", "/api/users?q=", "/api/models",
+		"/api/reports/visitors?days=30", "/api/reports/pages?days=90", "/api/reports/technology?days=30",
+		"/api/settings/general", "/api/settings/apps", "/api/settings/storage",
+		"/api/queue/stats", "/api/queue/failed", "/api/queue/log",
+	} {
+		code, body := get(t, cl, srv.URL+p)
+		if code != 200 {
+			t.Fatalf("%s: %d %v", p, code, body)
+		}
+		switch p {
+		case "/api/modules":
+			if body["chosen"] != true {
+				t.Errorf("the store has not chosen its modules: %v", body)
+			}
+		case "/api/server":
+			if u, _ := body["update"].(map[string]any); u["enabled"] != false {
+				t.Errorf("the demo reports an outbound check on: %v", body["update"])
+			}
+		case "/api/orgs/" + orgId + "/members":
+			if n := len(body["members"].([]any)); n != len(ds.Accounts) {
+				t.Errorf("%d members listed, the sample has %d", n, len(ds.Accounts))
+			}
+		case "/api/events?days=30&kind=all":
+			evs := body["events"].([]any)
+			if len(evs) == 0 {
+				t.Fatal("no events")
+			}
+			eventKey = evs[0].(map[string]any)["key"].(string)
+		case "/api/users?q=":
+			us := body["users"].([]any)
+			if len(us) == 0 {
+				t.Fatal("no users")
+			}
+			userId = us[0].(map[string]any)["id"].(string)
+		case "/api/settings/apps":
+			first := body["apps"].([]any)[0].(map[string]any)
+			if _, full := first["api_key"]; full {
+				t.Fatalf("the apps list carries a full key: %v", first)
+			}
+			appId = first["id"].(string)
+		case "/api/reports/visitors?days=30":
+			if fd, _ := body["first_day"].(string); fd == "" {
+				t.Fatalf("the visitors report has no first_day: %v", body["first_day"])
+			}
+		case "/api/models":
+			for _, m := range body["models"].([]any) {
+				if row := m.(map[string]any); row["builtin"] != true {
+					modelKey = row["key"].(string)
+					break
+				}
+			}
+		case "/api/queue/log":
+			rows := body["log"].([]any)
+			if len(rows) == 0 || len(rows) > 100 {
+				t.Fatalf("received log: %d rows", len(rows))
+			}
+			kinds := map[string]bool{}
+			for _, r := range rows {
+				row := r.(map[string]any)
+				if row["body"] == "" || row["app_name"] == "" || row["status"] == "" || row["received_at"] == nil {
+					t.Fatalf("an incomplete received log row: %v", row)
+				}
+				kinds[row["kind"].(string)] = true
+			}
+			if !kinds["track"] {
+				t.Fatalf("the received log has no track envelope: %v", kinds)
+			}
+		case "/api/reports/pages?days=90":
+			if body["has_data"] != true || len(body["pages"].([]any)) == 0 {
+				t.Fatal("the pages report is empty")
+			}
+		}
+	}
+	for _, p := range []string{
+		"/api/events/" + eventKey + "/report?days=30",
+		"/api/events/" + eventKey + "/log",
+		"/api/events/" + eventKey + "/properties",
+		"/api/users/" + userId,
+		"/api/users/" + userId + "?event=" + eventKey,
+		"/api/models/" + modelKey + "/report?q=&page=1",
+	} {
+		code, body := get(t, cl, srv.URL+p)
+		if code != 200 {
+			t.Fatalf("%s: %d %v", p, code, body)
+		}
+		if strings.HasSuffix(p, "/report?q=&page=1") {
+			ents := body["entities"].([]any)
+			if len(ents) == 0 {
+				t.Fatalf("model %s has no records", modelKey)
+			}
+			entityId = ents[0].(map[string]any)["id"].(string)
+		}
+		if strings.HasSuffix(p, "/report?days=30") {
+			if tiles := body["tiles"].(map[string]any); tiles["events"].(float64) == 0 {
+				t.Fatalf("event %s reports no events over 30 days", eventKey)
+			}
+		}
+	}
+	code, body := get(t, cl, srv.URL+"/api/settings/apps/"+appId+"/key")
+	want := ""
+	for _, a := range ds.Apps {
+		if a.Id == appId {
+			want = a.APIKey
+		}
+	}
+	if app, _ := body["app"].(map[string]any); code != 200 || want == "" || app["api_key"] != want {
+		t.Fatalf("show key: %d %v", code, body)
+	}
+	code, body = get(t, cl, srv.URL+"/api/models/"+modelKey+"/entities/"+url.PathEscape(entityId))
+	if code != 200 || len(body["by_event"].([]any)) == 0 {
+		t.Fatalf("record screen: %d %v", code, body)
+	}
+	// Unknown things answer 404, as on a real server.
+	for _, p := range []string{"/api/events/nope/report", "/api/users/nope", "/api/models/nope/report",
+		"/api/models/nope/entities/x", "/api/settings/apps/nope/key", "/api/orgs/nope/members"} {
+		if code, _ := get(t, cl, srv.URL+p); code != 404 {
+			t.Errorf("%s: %d, want 404", p, code)
 		}
 	}
 }
 
-// TestRealServerOffersNoDemo: a server not in demo mode says nothing about
-// a demo, even over a database demo mode filled.
-func TestRealServerOffersNoDemo(t *testing.T) {
-	s, reg := testStore(t)
-	if _, err := Start(context.Background(), s, reg, Options{Days: 1, Logf: t.Logf}); err != nil {
-		t.Fatal(err)
+// TestNewProjectIsEmpty: the wholesale project has not chosen its modules,
+// holds nothing but the seeded built-in events, and an unknown project is a
+// 404, as on a real server.
+func TestNewProjectIsEmpty(t *testing.T) {
+	srv, _ := newServer(t)
+	cl, ph := login(t, srv, demo.DemoEmail)
+	ph.project = wholesaleId
+	if _, body := get(t, cl, srv.URL+"/api/modules"); body["chosen"] != false {
+		t.Errorf("the new project has chosen its modules: %v", body)
 	}
-	gin.SetMode(gin.TestMode)
-	r := server.New(s, queue.New(s), reg, server.Options{})
-	for _, path := range []string{"/api/setup/status", "/demo/photos/ada.svg"} {
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-		if body := w.Body.String(); strings.Contains(body, `"demo"`) || strings.Contains(body, Password) || strings.Contains(body, "<svg") {
-			t.Errorf("GET %s on a server not in demo mode: %s", path, body)
+	_, body := get(t, cl, srv.URL+"/api/events?days=30&kind=all")
+	evs, _ := body["events"].([]any)
+	if len(evs) != 3 { // login, sign_up and page_view; session_end is hidden
+		t.Errorf("the new project lists %d events, want the three visible built-ins", len(evs))
+	}
+	for _, e := range evs {
+		if row := e.(map[string]any); row["builtin"] != true || row["events"].(float64) != 0 {
+			t.Errorf("the new project lists %v", row)
 		}
 	}
-	// Nor is it read-only: a write reaches its handler (which, with no key
-	// and no session, turns it away as unauthorized).
-	for _, wr := range []struct{ method, path string }{
-		{http.MethodPost, "/ingest/event"}, {http.MethodPatch, "/api/account"}, {http.MethodPut, "/api/account/last-project"},
-	} {
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(wr.method, wr.path, strings.NewReader("{}")))
-		if w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), `"demo"`) {
-			t.Errorf("%s %s on a server not in demo mode: %d %s", wr.method, wr.path, w.Code, w.Body)
+	for _, p := range []string{"/api/users", "/api/settings/apps"} {
+		_, body := get(t, cl, srv.URL+p)
+		for k, v := range body {
+			if list, ok := v.([]any); ok && len(list) > 0 {
+				t.Errorf("%s: the new project lists %d %s", p, len(list), k)
+			}
+		}
+	}
+	ph.project = "nope"
+	if code, _ := get(t, cl, srv.URL+"/api/events"); code != 404 {
+		t.Errorf("an unknown project: %d, want 404", code)
+	}
+	ph.project = ""
+	if code, _ := get(t, cl, srv.URL+"/api/events"); code != 400 {
+		t.Errorf("no project: %d, want 400", code)
+	}
+}
+
+// TestTechnologyCoversWebAndMobile: every card of the Technology screen is
+// drawn, with the web and mobile apps side by side under Platforms.
+func TestTechnologyCoversWebAndMobile(t *testing.T) {
+	srv, _ := newServer(t)
+	cl, _ := login(t, srv, demo.DemoEmail)
+	code, body := get(t, cl, srv.URL+"/api/reports/technology?days=30")
+	if code != 200 || body["has_data"] != true {
+		t.Fatalf("technology: %d %v", code, body["has_data"])
+	}
+	for _, key := range []string{"device_types", "browsers", "browser_versions", "os", "os_versions", "resolutions", "app_versions"} {
+		if rows, _ := body[key].([]any); len(rows) == 0 {
+			t.Errorf("%s is empty", key)
+		}
+	}
+	platforms := map[string]bool{}
+	for _, row := range body["platforms"].([]any) {
+		platforms[row.(map[string]any)["value"].(string)] = true
+	}
+	for _, p := range []string{"web", "ios", "android"} {
+		if !platforms[p] {
+			t.Errorf("platforms %v lack %s", platforms, p)
 		}
 	}
 }
+
+// TestRelationsCoverEveryPath: a linked property relates its events, a
+// record link shows on both records, records sharing an event list each
+// other, a user lists the records their events named, and some event
+// report ranks its records.
+func TestRelationsCoverEveryPath(t *testing.T) {
+	srv, src := newServer(t)
+	ds := src.Dataset()
+	cl, _ := login(t, srv, demo.DemoEmail)
+	rows := func(path, key string) []map[string]any {
+		t.Helper()
+		code, body := get(t, cl, srv.URL+path)
+		if code != 200 {
+			t.Fatalf("%s: %d %v", path, code, body)
+		}
+		list, _ := body[key].([]any)
+		out := make([]map[string]any, 0, len(list))
+		for _, it := range list {
+			out = append(out, it.(map[string]any))
+		}
+		return out
+	}
+	entityPath := func(model, id string) string {
+		return "/api/models/" + url.PathEscape(model) + "/entities/" + url.PathEscape(id)
+	}
+
+	var linkedEvent, linkedProp, linkedModel string
+	for _, e := range ds.Events {
+		for p, m := range e.PropertyLinks {
+			linkedEvent, linkedProp, linkedModel = e.Key, p, m
+		}
+	}
+	if linkedEvent == "" {
+		t.Fatal("no event links a property to a model")
+	}
+	props := map[string]map[string]any{}
+	for _, p := range rows("/api/events/"+url.PathEscape(linkedEvent)+"/properties", "properties") {
+		props[p["key"].(string)] = p
+	}
+	if props[linkedProp]["ref_model"] != linkedModel {
+		t.Errorf("%s.%s settings = %v, want a link to %s", linkedEvent, linkedProp, props[linkedProp], linkedModel)
+	}
+
+	var from *models.Entity
+	for i := range ds.Entities {
+		if len(ds.Entities[i].Refs) > 0 && !ds.Entities[i].FirstSeen.After(time.Now()) {
+			from = &ds.Entities[i]
+			break
+		}
+	}
+	if from == nil {
+		t.Fatal("no record links another")
+	}
+	to := from.Refs[0]
+	found := false
+	for _, r := range rows(entityPath(from.ModelKey, from.EntityId), "related") {
+		found = found || (r["model"] == to.Model && r["id"] == to.Id && r["links_to"] == true)
+	}
+	if !found {
+		t.Errorf("%s/%s does not list %s/%s under links to", from.ModelKey, from.EntityId, to.Model, to.Id)
+	}
+
+	var shared models.Occurrence
+	for _, o := range ds.Occurrences {
+		if len(o.Models) > 1 && o.UserId != "" && !o.Timestamp.After(time.Now()) {
+			shared = o
+			break
+		}
+	}
+	if shared.Id == "" {
+		t.Fatal("no identified event names two records")
+	}
+	code, body := get(t, cl, srv.URL+"/api/users/"+url.PathEscape(shared.UserId))
+	if code != 200 {
+		t.Fatalf("user: %d", code)
+	}
+	if n, _ := body["records_total"].(float64); n < 2 {
+		t.Errorf("user %s records_total = %v, want the records their events named", shared.UserId, body["records_total"])
+	}
+
+	cards := 0
+	for _, e := range ds.Events {
+		if code, body := get(t, cl, srv.URL+"/api/events/"+url.PathEscape(e.Key)+"/report?days=30"); code == 200 {
+			list, _ := body["top_records"].([]any)
+			cards += len(list)
+		}
+	}
+	if cards == 0 {
+		t.Error("no event report carries a Top <model> card")
+	}
+}
+
+// TestUserPhotosAreDrawn: the sample states its photos on an .example host
+// nobody serves, so the demo hands the console its own drawing, on the host
+// the request arrived on, and serves it.
+func TestUserPhotosAreDrawn(t *testing.T) {
+	srv, _ := newServer(t)
+	cl, _ := login(t, srv, demo.DemoEmail)
+	_, body := get(t, cl, srv.URL+"/api/users")
+	var id, photo string
+	for _, row := range body["users"].([]any) {
+		u := row.(map[string]any)
+		p, _ := u["picture"].(string)
+		if p == "" {
+			continue
+		}
+		if !strings.HasPrefix(p, srv.URL+"/avatars/") || !strings.HasSuffix(p, ".svg") {
+			t.Fatalf("user %v photo %q, want the demo's own drawing", u["id"], p)
+		}
+		if id == "" {
+			id, photo = u["id"].(string), p
+		}
+	}
+	if id == "" {
+		t.Fatal("no user in the list has a photo")
+	}
+	svg, ct := fetch(t, photo)
+	if ct != "image/svg+xml; charset=utf-8" || !strings.HasPrefix(svg, "<svg ") {
+		t.Fatalf("drawn photo: %q %.40q", ct, svg)
+	}
+	if again, _ := fetch(t, photo); again != svg {
+		t.Error("the same name must draw the same person")
+	}
+	for _, bad := range []string{"/avatars/ada.png", "/avatars/Ada%20L.svg", "/avatars/.svg"} {
+		res, err := http.Get(srv.URL + bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", bad, res.StatusCode)
+		}
+	}
+	// Reached through a proxy on a public host, the photo names that host.
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/users/"+url.PathEscape(id), nil)
+	req.Host = "demo.mixdive.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	res, err := cl.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var proxied map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&proxied); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := proxied["user"].(map[string]any)["picture"].(string); !strings.HasPrefix(p, "https://demo.mixdive.com/avatars/") {
+		t.Errorf("photo through the proxy = %q", p)
+	}
+}
+
+// TestSocialPreview: a link to the demo unfurls with a title, a
+// description and an image named on the host the request arrived on.
+func TestSocialPreview(t *testing.T) {
+	srv, _ := newServer(t)
+	body, ctype := fetch(t, srv.URL+"/")
+	if !strings.Contains(body, `<div id="root">`) {
+		t.Skip("the console is not built (cd web && npm run build)")
+	}
+	for _, p := range []string{"/", "/events", "/users/u1"} {
+		body, ctype = fetch(t, srv.URL+p)
+		if !strings.HasPrefix(ctype, "text/html") {
+			t.Fatalf("%s: content type %q", p, ctype)
+		}
+		for _, want := range []string{
+			`<title>Mixdive live demo: not a mock-up</title>`,
+			`<meta name="description" content="A full Mixdive, filled with a sample online store`,
+			`<meta property="og:image" content="` + srv.URL + `/preview.png" />`,
+			`<meta name="twitter:card" content="summary_large_image" />`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %s", p, want)
+			}
+		}
+		if n := strings.Count(body, "<title>"); n != 1 {
+			t.Errorf("%s: %d titles, want one", p, n)
+		}
+	}
+	res, err := http.Get(srv.URL + demo.PreviewPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	img, err := png.DecodeConfig(res.Body)
+	if err != nil || img.Width != 1200 || img.Height != 630 {
+		t.Fatalf("preview image: %v %dx%d", err, img.Width, img.Height)
+	}
+	if body, _ := fetch(t, srv.URL+"/api/nope"); !strings.Contains(body, `"error"`) {
+		t.Fatalf("an unknown api path served %q", body)
+	}
+}
+
+// TestConsoleItselfHasNoPreviewTags: the tags are demo-only, so a
+// company's own console advertises nobody.
+func TestConsoleItselfHasNoPreviewTags(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.NoRoute(server.SPAFallback())
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	body, _ := fetch(t, srv.URL+"/")
+	for _, unwanted := range []string{"og:", "twitter:", "live demo", "preview.png"} {
+		if strings.Contains(strings.ToLower(body), unwanted) {
+			t.Errorf("the console shell carries %q", unwanted)
+		}
+	}
+}
+
+func fetch(t *testing.T, url string) (body, contentType string) {
+	t.Helper()
+	res, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b), res.Header.Get("Content-Type")
+}
+
+// cookieJar is the minimal jar the tests need: one host, every cookie.
+type cookieJar struct{ cookies []*http.Cookie }
+
+func (j *cookieJar) SetCookies(_ *url.URL, cs []*http.Cookie) { j.cookies = append(j.cookies, cs...) }
+func (j *cookieJar) Cookies(_ *url.URL) []*http.Cookie        { return j.cookies }

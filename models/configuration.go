@@ -30,9 +30,6 @@ type Configuration struct {
 	// Update caches the last check's result (models.UpdateState).
 	Update *UpdateState `bson:"update,omitempty"`
 	// Captcha is the sign-in check; nil means off.
-	Captcha *CaptchaSettings `bson:"captcha,omitempty"`
-	// Demo marks a database demo mode filled; nil on every installation
-	// set up through the setup form.
-	Demo      *DemoState `bson:"demo,omitempty"`
-	CreatedAt time.Time  `bson:"created_at"`
+	Captcha   *CaptchaSettings `bson:"captcha,omitempty"`
+	CreatedAt time.Time        `bson:"created_at"`
 }

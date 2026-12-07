@@ -90,7 +90,7 @@ A server holds one organization and as many projects as you like. Nobody signs u
 
 **HTTPS with Compose** needs no configuration file: point a DNS record at the machine, open ports 80 and 443, and give the setup form the `https://` address. Caddy asks Mixdive (`GET /api/tls/allow`) before requesting a certificate, and only the configured host is allowed.
 
-**Configuration** is two environment variables, [`MONGODB_URI`](.env.example) and `PORT`. The URI may name the database (`mongodb://host/acme`); without one it is `mixdive`. Everything else is a setting with a screen. A third, `IS_DEMO=1`, turns the server into a demo filled with a sample company (see [Development](#development)). Probes: `GET /health` (liveness, with the version) and `GET /ready` (MongoDB reachable).
+**Configuration** is two environment variables, [`MONGODB_URI`](.env.example) and `PORT`. The URI may name the database (`mongodb://host/acme`); without one it is `mixdive`. Everything else is a setting with a screen. A third, `IS_DEMO=1`, serves a read-only demo of a sample company from memory, with no MongoDB (see [Development](#development)). Probes: `GET /health` (liveness, with the version) and `GET /ready` (MongoDB reachable).
 
 The one outbound call the server makes on its own is a new-version check when an owner or admin opens Settings → Server. It sends nothing about the installation and can be switched off. Turning on the sign-in captcha (Cloudflare Turnstile) adds a call to Cloudflare per sign-in; it is off until someone enters its keys.
 
@@ -111,10 +111,10 @@ Full guide: [docs.mixdive.com/operate/install](https://docs.mixdive.com/operate/
 docker run -d -p 27017:27017 mongo:7    # a MongoDB
 go run .                                # the server on :8080
 cd web && npm install && npm run dev    # the console with hot reload on :5173
-IS_DEMO=1 go run .                      # or: the server filled with a sample company
+IS_DEMO=1 go run .                      # or: a demo with a sample company, no MongoDB needed
 ```
 
-`IS_DEMO=1` loads a sample online store into its own database (`mixdive-demo` unless `MONGODB_URI` names one) so every screen has data, for trying things out and taking screenshots. The sign-in form opens filled in with a demo account, and the server is read-only: nothing anyone changes is saved, and it never touches a database holding a real installation. `npm run build` in `web/` writes `web/dist`, which `go build` embeds into the binary. `go test ./...` needs a MongoDB at `MIXDIVE_TEST_MONGODB_URI` (default `mongodb://localhost:27017`). [CONTRIBUTING.md](CONTRIBUTING.md) covers tests, conventions and pull requests; [AGENTS.md](AGENTS.md) is the architecture briefing.
+`IS_DEMO=1` serves the console with a sample online store kept in memory, so every screen has data for trying things out and taking screenshots. It needs no MongoDB and no clock. The sign-in form opens filled in with a demo account, and the demo is read-only: nothing anyone changes is saved. `npm run build` in `web/` writes `web/dist`, which `go build` embeds into the binary. `go test ./...` needs a MongoDB at `MIXDIVE_TEST_MONGODB_URI` (default `mongodb://localhost:27017`). [CONTRIBUTING.md](CONTRIBUTING.md) covers tests, conventions and pull requests; [AGENTS.md](AGENTS.md) is the architecture briefing.
 
 ```
 main.go        entry point: connect, build the router, serve
@@ -130,7 +130,7 @@ captcha/       the optional sign-in captcha (Cloudflare Turnstile)
 platform/      creating the organization and its projects, deleting projects
 server/        the router and the embedded console
 update/        the new-version check (reads docs.mixdive.com/version.json)
-demo/          demo mode (IS_DEMO=1): a simulated sample company sent through the real ingest path
+demo/          demo mode (IS_DEMO=1): a simulated sample company served from memory, read-only
 web/           the console, React + Vite, embedded at build time
 docs/          the ingest wire contract, brand assets and screenshots
 ```

@@ -48,17 +48,7 @@ type Worker struct {
 
 	// run finishes project deletions and data purges.
 	run *platform.Runner
-
-	// tickHook runs in every tick between the housekeeping and the queue
-	// (SetTickHook); nil except in demo mode.
-	tickHook func(ctx context.Context)
 }
-
-// SetTickHook installs a function every tick runs after its housekeeping
-// and before it processes the queue, bounded like the housekeeping. Demo
-// mode sends its sample company's traffic through it, so each tick
-// processes the minute that just passed. Set it before the first tick.
-func (w *Worker) SetTickHook(f func(ctx context.Context)) { w.tickHook = f }
 
 // New creates a Worker.
 func New(s *store.Store, q *queue.Queue, reg *module.Registry) *Worker {

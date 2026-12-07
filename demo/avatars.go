@@ -4,34 +4,64 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net/http"
+	"net/url"
+	"path"
 	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/mixdive/mixdive/models"
 )
 
-// The sample users' profile photos. The sample states each photo on a host
-// under the reserved .example domain, which nobody can serve; demo mode
-// draws them instead (photoURL points the profiles here), so the users
-// lists show faces the way they would for a real company. The name always
-// draws the same person.
+// Profile photos in a demo.
+//
+// A case states the photo URL its fictional company's apps sent, on a host
+// under the reserved .example domain that no one can serve — the true
+// fact, and what the received log shows. Rendered as is, every photo in
+// every user list would fail to load and fall back to initials, so a demo
+// could never show what the console does with photos. Instead the demo
+// draws each photo itself: a stated URL on an .example host is handed to
+// the console as this server's own /avatars/<seed>.svg, on the origin the
+// request arrived on (previewBase, as the social preview does), and the
+// seed — the stated file name — always draws the same person.
 
-// photoName is what a photo's name may be: the sample's usernames and
-// staff names, lowercase ASCII.
-var photoName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
+// avatarPrefix is where the drawn photos are served.
+const avatarPrefix = "/avatars/"
 
-// Photo serves one drawn photo at /demo/photos/<name>.svg. Any other name
-// is a plain 404.
-func (d *Demo) Photo() gin.HandlerFunc {
+// avatarSeed is what a drawn photo's file name may contain: the case's
+// usernames and staff names, lowercase ASCII.
+var avatarSeed = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
+
+// pictureURL is the photo a demo response carries for a stated picture.
+func pictureURL(c *gin.Context, stated string) string {
+	p := models.PictureURL(stated)
+	if p == "" {
+		return ""
+	}
+	u, err := url.Parse(p)
+	if err != nil || !strings.HasSuffix(strings.ToLower(u.Hostname()), ".example") {
+		return p
+	}
+	seed := strings.TrimSuffix(strings.Trim(u.Path, "/"), path.Ext(u.Path))
+	seed = strings.ToLower(strings.ReplaceAll(seed, "/", "-"))
+	if !avatarSeed.MatchString(seed) {
+		return ""
+	}
+	return previewBase(c) + avatarPrefix + seed + ".svg"
+}
+
+// Avatar serves one drawn photo. Unknown shapes of name are a plain 404.
+func Avatar() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		name, ok := strings.CutSuffix(c.Param("file"), ".svg")
-		if !ok || !photoName.MatchString(name) {
+		seed, ok := strings.CutSuffix(c.Param("file"), ".svg")
+		if !ok || !avatarSeed.MatchString(seed) {
 			c.Status(http.StatusNotFound)
 			return
 		}
 		c.Header("Cache-Control", "public, max-age=86400")
 		c.Header("X-Content-Type-Options", "nosniff")
-		c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", []byte(drawPhoto(name)))
+		c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", []byte(drawAvatar(seed)))
 	}
 }
 
@@ -61,9 +91,9 @@ var (
 	}
 )
 
-// drawPhoto draws the person a seed names: head and shoulders on a soft
+// drawAvatar draws the person a seed names: head and shoulders on a soft
 // ground, every choice taken from the seed's hash.
-func drawPhoto(seed string) string {
+func drawAvatar(seed string) string {
 	h := fnv.New64a()
 	h.Write([]byte(seed))
 	v := h.Sum64()

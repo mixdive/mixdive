@@ -6,7 +6,7 @@ The full release history is at [docs.mixdive.com/reference/version-history](http
 
 ### Added
 
-- **Demo mode.** `IS_DEMO=1` (with Docker: `docker run -e IS_DEMO=1 … mixdive/mixdive`) loads a sample online store into the database so every screen has data, and keeps its traffic coming with every minute tick. A demo is read-only: its sign-in form opens filled in with a demo account, and every change, ingest included, is refused with a notice. It uses its own database, `mixdive-demo`, unless `MONGODB_URI` names one, and refuses to start against a database holding a real installation. Off unless set; any value other than `1`/`0` or `true`/`false` stops the server at startup.
+- **Demo mode.** `IS_DEMO=1` (with Docker: `docker run -e IS_DEMO=1 -p 8080:8080 mixdive/mixdive`) serves the console with a sample online store kept in memory, so every screen has data. It needs no MongoDB and nothing calling the minute tick, and today's activity keeps arriving as the day goes on. A demo is read-only: its sign-in form opens filled in with a demo account, and every change, ingest included, is refused with a notice. Off unless set; any value other than `1`/`0` or `true`/`false` stops the server at startup.
 
 ## 0.3.0, 3 December 2026: the first open-source release
 

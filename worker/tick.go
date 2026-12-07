@@ -94,11 +94,6 @@ func (w *Worker) Tick(ctx context.Context) (TickReport, error) {
 	}
 	w.Maintain(mctx)
 	cancel()
-	if w.tickHook != nil {
-		hctx, hcancel := context.WithTimeout(ctx, maintainBudget)
-		w.tickHook(hctx)
-		hcancel()
-	}
 
 	rep.Processed, rep.Failed, err = w.Drain(ctx, now.Add(tickBudget), DrainParallel)
 	if err != nil {

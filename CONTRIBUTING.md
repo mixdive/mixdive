@@ -21,7 +21,7 @@ cd web && npm install && npm run dev
 
 Open http://localhost:5173 for the hot-reloading console, or http://localhost:8080 for the one embedded in the binary (`cd web && npm run build` refreshes it).
 
-To see every screen full of data, start the server with `IS_DEMO=1 go run .` instead. Demo mode loads a sample online store, Acme Ecommerce Company: six months of web and app traffic, orders, support tickets and a few thousand customers, sent through the real ingest path and processed by the real worker. The first start takes about a minute; later starts and every minute tick add whatever the store did in the meantime. The sign-in form opens filled in with a demo account, so signing in is one click, and the server is read-only: every change is refused with a notice. With no database named in `MONGODB_URI` it uses its own, `mixdive-demo`, and it refuses to start against a database holding a real installation, so it is safe to run next to your own data.
+To see every screen full of data, start the server with `IS_DEMO=1 go run .` instead. Demo mode serves a sample online store, Acme Ecommerce Company, from memory: six months of web and app traffic, orders, support tickets and a few thousand customers, generated at startup in under a second. It needs no MongoDB and no clock, and today's activity keeps arriving as the day goes on. The sign-in form opens filled in with a demo account, so signing in is one click, and the demo is read-only: every change is refused with a notice. A new screen needs a demo twin in `demo/` (see [AGENTS.md](AGENTS.md#demo-mode)); the tests say so when it is missing.
 
 
 ## Tests
