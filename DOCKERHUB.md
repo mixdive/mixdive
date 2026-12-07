@@ -6,6 +6,7 @@ order, account or ticket, with nothing defined up front.
 
 [mixdive.com](https://mixdive.com/?utm_source=dockerhub&utm_medium=referral&utm_campaign=image_overview&utm_content=header)
 · [Documentation](https://docs.mixdive.com/?utm_source=dockerhub&utm_medium=referral&utm_campaign=image_overview&utm_content=header)
+· [Live demo](https://demo.mixdive.com/)
 · [Source on GitHub](https://github.com/mixdive/mixdive) · Open source (AGPL-3.0)
 
 ![An event's report in the Mixdive console: totals, daily trend, top customers, top products and a breakdown by payment method](https://raw.githubusercontent.com/mixdive/mixdive/main/docs/screenshots/event-report.webp)
@@ -125,6 +126,9 @@ write to hello@mixdive.com.
 
 ## Where to go next
 
+- **[demo.mixdive.com](https://demo.mixdive.com/)**: Mixdive running with a
+  made-up online store's data, so every screen is full. One click signs you
+  in; nothing you change is saved.
 - **[mixdive.com](https://mixdive.com/?utm_source=dockerhub&utm_medium=referral&utm_campaign=image_overview&utm_content=footer_site)**:
   what the product does, how it compares, and a devlog you can follow.
 - **[docs.mixdive.com](https://docs.mixdive.com/?utm_source=dockerhub&utm_medium=referral&utm_campaign=image_overview&utm_content=footer_docs)**:

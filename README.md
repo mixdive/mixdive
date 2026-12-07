@@ -12,6 +12,7 @@
   <a href="https://mixdive.com/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=header">Website</a> ·
   <a href="https://docs.mixdive.com/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=header">Documentation</a> ·
   <a href="https://docs.mixdive.com/operate/install/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=header">Install</a> ·
+  <a href="https://demo.mixdive.com/">Live demo</a> ·
   <a href="https://hub.docker.com/r/mixdive/mixdive">Docker Hub</a>
 </p>
 
@@ -39,6 +40,8 @@ Most teams have the same handful of questions. Is the new feature used? Who are 
 | <img src="docs/screenshots/visitors.webp" alt="Web analytics: total, new and returning visitors per day" width="440"><br>**Visitors.** New and returning visitors, pages and technology. | <img src="docs/screenshots/record.webp" alt="A product's page: the events that named it, related customers and related orders" width="440"><br>**Your records.** A screen per product, order or workspace, with who touched it. |
 
 *Screenshots show a sample home-goods store.*
+
+To click through it before installing anything, open the [live demo](https://demo.mixdive.com/): a running Mixdive with a made-up online store's data in it. The sign-in form is already filled in, and nothing you change is saved.
 
 ## Send your first event
 
