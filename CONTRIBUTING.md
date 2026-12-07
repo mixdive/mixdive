@@ -21,6 +21,8 @@ cd web && npm install && npm run dev
 
 Open http://localhost:5173 for the hot-reloading console, or http://localhost:8080 for the one embedded in the binary (`cd web && npm run build` refreshes it).
 
+To see every screen full of data, start the server with `IS_DEMO=1 go run .` instead. Demo mode loads a sample online store, Acme Ecommerce Company: six months of web and app traffic, orders, support tickets and a few thousand customers, sent through the real ingest path and processed by the real worker. The first start takes about a minute; later starts and every minute tick add whatever the store did in the meantime. The sign-in form opens filled in with a demo account, so signing in is one click, and the server is read-only: every change is refused with a notice. With no database named in `MONGODB_URI` it uses its own, `mixdive-demo`, and it refuses to start against a database holding a real installation, so it is safe to run next to your own data.
+
 
 ## Tests
 
@@ -48,7 +50,7 @@ The [README](README.md#layout) maps the packages. A few conventions keep the cod
 - **`Id`, never `ID`**, in Go names. Generated ids are sorted UUIDs from `models.NewId()`. Client-supplied ids (event keys, user ids, model keys, record ids) are kept as sent.
 - **Feature modules own their surface.** An analytics route, worker hook, index or screen belongs to its module (`modules/<key>/` and `web/src/modules/<key>/`), never to `server.go`, `App.tsx` or the sidebar directly.
 - **Everything collected is project-scoped.** A read filters with `sc.Filter(...)`, a write stamps with `sc.Stamp(...)`, and every id built from a client-supplied string goes through `sc.Id(...)`. The first project's `Id` is the identity function, so a forgotten call is invisible on a single-project install; `worker.TestProjectsIsolateCollectedData` is the test that catches it.
-- **No new environment variables.** The server reads `MONGODB_URI` and `PORT`. Anything a person might want to change is a setting with a screen.
+- **No new environment variables.** The server reads `MONGODB_URI` and `PORT`, plus `IS_DEMO` for demo mode. Anything a person might want to change is a setting with a screen.
 
 The worker has a few invariants that are easy to break and expensive to notice. They are written down in [AGENTS.md](AGENTS.md#worker-and-read-invariants), which is the same briefing an AI coding assistant gets.
 

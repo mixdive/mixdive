@@ -7,6 +7,11 @@
 // in compose.yaml, a Cloud Scheduler job, a cron line) — processes the queue
 // and does the housekeeping. The same binary therefore runs unchanged on a
 // VM and on a server that only gets CPU while it answers a request.
+//
+// One switch, off by default: IS_DEMO=1 fills the database with a sample
+// company and keeps its traffic coming, so every screen has data to show
+// (package demo). It never touches a database holding a real installation,
+// and with no database named in MONGODB_URI it uses its own, mixdive-demo.
 package main
 
 import (
@@ -19,6 +24,7 @@ import (
 	"time"
 
 	"github.com/mixdive/mixdive/config"
+	"github.com/mixdive/mixdive/demo"
 	"github.com/mixdive/mixdive/module"
 	"github.com/mixdive/mixdive/modules/entities"
 	"github.com/mixdive/mixdive/modules/events"
@@ -30,12 +36,21 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("mixdive: %v", err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	s, err := store.Connect(ctx, cfg.MongoURI)
+	connect := store.Connect
+	if cfg.Demo {
+		connect = func(ctx context.Context, uri string) (*store.Store, error) {
+			return store.ConnectDefault(ctx, uri, store.DemoDatabase)
+		}
+	}
+	s, err := connect(ctx, cfg.MongoURI)
 	if err != nil {
 		log.Fatalf("mixdive: cannot connect to MongoDB (set MONGODB_URI): %v", err)
 	}
@@ -58,7 +73,19 @@ func main() {
 		log.Fatalf("mixdive: %v", err)
 	}
 
-	serve(ctx, cfg, server.New(s, queue.New(s), reg, server.Options{}))
+	var opts server.Options
+	if cfg.Demo {
+		log.Printf("mixdive: demo mode, database %q", s.Database().Name())
+		d, err := demo.Start(ctx, s, reg, demo.Options{PhotoBase: "http://localhost:" + cfg.Port})
+		if err != nil {
+			log.Fatalf("mixdive: demo: %v", err)
+		}
+		log.Printf("mixdive: demo: open http://localhost:%s and sign in: the form is filled in with %s and the password %q",
+			cfg.Port, d.SignIn().Email, demo.Password)
+		opts.Demo = d
+	}
+
+	serve(ctx, cfg, server.New(s, queue.New(s), reg, opts))
 }
 
 // serve runs the HTTP server until ctx is cancelled, then shuts down

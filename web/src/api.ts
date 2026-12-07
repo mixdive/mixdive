@@ -56,6 +56,16 @@ export interface SetupStatus {
   server_url: string
   // The captcha's public site key when it is turned on, else "".
   captcha_site_key: string
+  // Present only on a server started in demo mode: the sample company and
+  // its members, offered on the sign-in page (their password is public).
+  demo?: DemoSignIn
+}
+
+// A demo's sign-in form opens filled in with this account.
+export interface DemoSignIn {
+  company: string
+  email: string
+  password: string
 }
 
 // One feature module: user-facing metadata from the server registry
@@ -487,6 +497,13 @@ export function setOnUnauthorized(fn: () => void) {
   onUnauthorized = fn
 }
 
+// Set by the console's read-only notice: called when a demo refuses a
+// change (a 403 carrying "demo": true), with the server's message.
+let onReadOnly: ((message: string) => void) | null = null
+export function setOnReadOnly(fn: ((message: string) => void) | null) {
+  onReadOnly = fn
+}
+
 // The project every request is about, set by the project shell when it
 // mounts; the server checks the signed-in account may open it. Empty on
 // the screens outside a project (sign-in, account).
@@ -495,7 +512,9 @@ export function setCurrentProject(id: string) {
   currentProject = id
 }
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
+// quiet: a refused change raises no notice — for the writes the console
+// makes on its own, which nobody asked for.
+async function req<T>(path: string, init?: RequestInit, quiet = false): Promise<T> {
   const headers: Record<string, string> = {}
   if (init?.body) headers['Content-Type'] = 'application/json'
   if (currentProject) headers['X-Project-Id'] = currentProject
@@ -505,12 +524,15 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     let msg = res.statusText
+    let demo = false
     try {
       const body = await res.json()
       if (body.error) msg = body.error
+      demo = body.demo === true
     } catch {
       /* non-JSON error body */
     }
+    if (res.status === 403 && demo && !quiet && onReadOnly) onReadOnly(msg)
     throw new ApiError(res.status, msg)
   }
   if (res.status === 204) return undefined as T
@@ -537,7 +559,7 @@ export const api = {
   updateAccount: (body: { name?: string; password?: string; current_password?: string }) =>
     req<{ user: Account }>('/api/account', { method: 'PATCH', body: JSON.stringify(body) }),
   setLastProject: (projectId: string) =>
-    req<void>('/api/account/last-project', { method: 'PUT', body: JSON.stringify({ project_id: projectId }) }),
+    req<void>('/api/account/last-project', { method: 'PUT', body: JSON.stringify({ project_id: projectId }) }, true),
 
   // The organization and its projects.
   renameOrg: (orgId: string, name: string) =>

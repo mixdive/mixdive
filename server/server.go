@@ -24,10 +24,26 @@ import (
 	"github.com/mixdive/mixdive/worker"
 )
 
-// Options replace parts of the server for tests.
+// Options replace parts of the server for tests, and turn on demo mode.
 type Options struct {
 	// Captcha replaces the Turnstile verifier.
 	Captcha *captcha.Verifier
+	// Demo is set when the server runs in demo mode (IS_DEMO=1), which
+	// also makes the server read-only (handlers.DemoReadOnly); nil
+	// otherwise.
+	Demo Demo
+}
+
+// Demo is what demo mode adds to a server. Package demo implements it.
+type Demo interface {
+	// SignIn is the sample company and members the sign-in page offers.
+	SignIn() *handlers.DemoSignIn
+	// Tick sends the sample company's traffic since the last send; every
+	// minute tick runs it before it processes the queue.
+	Tick(ctx context.Context)
+	// Photo serves the sample users' profile photos at
+	// /demo/photos/:file.
+	Photo() gin.HandlerFunc
 }
 
 // New builds the HTTP handler — the whole server: there is no other
@@ -45,6 +61,11 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 	run := &platform.Runner{S: s, Reg: reg, Q: q}
 	// The minute tick processes everything the ingest requests store.
 	w := worker.New(s, q, reg)
+	var demoSignIn *handlers.DemoSignIn
+	if opts.Demo != nil {
+		w.SetTickHook(opts.Demo.Tick)
+		demoSignIn = opts.Demo.SignIn()
+	}
 	// The sign-in form's guard: the failed-sign-in limit, and the captcha
 	// once an owner or admin turns it on.
 	guard := &handlers.SignInGuard{S: s, Captcha: opts.Captcha}
@@ -63,6 +84,10 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 	r.UseRawPath = true
 	r.UnescapePathValues = true
 	r.Use(gin.Logger(), gin.Recovery())
+	// A demo is read-only: its data comes from the demo alone.
+	if opts.Demo != nil {
+		r.Use(handlers.DemoReadOnly())
+	}
 
 	// Liveness and readiness at the root, for Cloud Run probes and compose
 	// healthchecks: /health says the process runs, /ready says MongoDB
@@ -90,7 +115,7 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 		// Called once a minute by the installation's scheduler; public, and
 		// harmless to call more often (handlers.Tick).
 		api.POST("/tick", handlers.Tick(tick))
-		api.GET("/setup/status", handlers.SetupStatus(s))
+		api.GET("/setup/status", handlers.SetupStatus(s, demoSignIn))
 		// The reverse proxy asks here before obtaining a certificate for a
 		// host name (compose.yaml's on-demand TLS), so HTTPS follows the
 		// server URL from the setup form with nothing else to configure.
@@ -176,6 +201,11 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 			Gate:  handlers.RequireModule(s, m.Key),
 			Store: s, Reg: reg,
 		})
+	}
+
+	// Demo mode draws its sample users' profile photos.
+	if opts.Demo != nil {
+		r.GET("/demo/photos/:file", opts.Demo.Photo())
 	}
 
 	// Embedded web application (React + Vite, served from the binary).

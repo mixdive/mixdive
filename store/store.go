@@ -120,7 +120,20 @@ type Store struct {
 // database is the one the URI names in its path, DefaultDatabase when it
 // names none.
 func Connect(ctx context.Context, uri string) (*Store, error) {
-	return ConnectDB(ctx, uri, "")
+	return ConnectDefault(ctx, uri, DefaultDatabase)
+}
+
+// ConnectDefault is Connect with another database for a URI that names
+// none — demo mode's DemoDatabase.
+func ConnectDefault(ctx context.Context, uri, def string) (*Store, error) {
+	named, err := uriDatabase(uri)
+	if err != nil {
+		return nil, err
+	}
+	if named == "" {
+		named = def
+	}
+	return ConnectDB(ctx, uri, named)
 }
 
 // ConnectDB is Connect against an explicit database; an empty dbName lets

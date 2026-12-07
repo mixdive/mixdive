@@ -104,6 +104,12 @@ one when you want to choose your own upgrade moment. Every tag is built for
 `docker compose pull && docker compose up -d`. Settings → Server and
 `GET /health` show the version and the commit an installation runs.
 
+**Coming from 0.2?** 0.3.0 cannot take over a 0.2 database yet: it refuses one
+and says so. To stay on 0.2, pin `mixdive/mixdive:0.2.1` in your
+`compose.yaml` before you pull. To move, start 0.3.0 on a new, empty database
+with the new `compose.yaml`, which adds the clock service.
+[What changed in 0.3.0](https://github.com/mixdive/mixdive/blob/main/CHANGELOG.md).
+
 ## Sending data
 
 A [web tag](https://docs.mixdive.com/integrations/web-tag/?utm_source=dockerhub&utm_medium=referral&utm_campaign=image_overview&utm_content=integrations)

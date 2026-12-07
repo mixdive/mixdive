@@ -190,6 +190,11 @@ tr.rowlink:hover td { background: var(--page); }
 }
 .banner.warn { background: rgba(250, 178, 25, 0.10); border-color: rgba(250, 178, 25, 0.45); color: #7a5200; }
 .banner.info { background: rgba(42, 120, 214, 0.07); border-color: rgba(42, 120, 214, 0.35); color: #1c5cab; }
+/* The notice a demo's refused change raises, above everything for a few seconds. */
+.banner.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; margin: 0;
+  max-width: calc(100vw - 32px); box-shadow: 0 6px 24px rgba(11, 11, 11, 0.14); background: var(--surface);
+}
 .search {
   border: 1px solid var(--border); background: var(--surface); border-radius: 8px;
   padding: 6px 12px; font: inherit; font-size: 13px; color: var(--ink); width: 240px;

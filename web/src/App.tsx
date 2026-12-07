@@ -4,6 +4,7 @@ import {
   Account,
   api,
   ApiError,
+  DemoSignIn,
   EventRow,
   Me,
   ModelRow,
@@ -13,6 +14,7 @@ import {
   setCurrentProject,
   setOnUnauthorized,
 } from './api'
+import ReadOnlyNotice from './components/ReadOnlyNotice'
 import Sidebar from './components/Sidebar'
 import { landingPath, MODULES } from './modules'
 import AccountPage from './pages/Account'
@@ -79,15 +81,27 @@ function landingProject(me: Me): string {
 
 type Boot = 'loading' | 'setup' | 'login' | 'ready'
 
+// The whole app, with the notice a demo's refused changes raise above
+// every screen.
+export default function App() {
+  return (
+    <>
+      <Shell />
+      <ReadOnlyNotice />
+    </>
+  )
+}
+
 // Boot flow: unconfigured server → the setup form only; configured →
 // sign-in unless a valid session exists; then, by the URL, a project's
 // console, the account page, or — when there is no project to open — the
 // screen that creates one.
-export default function App() {
+function Shell() {
   const [boot, setBoot] = useState<Boot>('loading')
   const [me, setMe] = useState<Me | null>(null)
   const [serverUrl, setServerUrl] = useState('')
   const [captchaSiteKey, setCaptchaSiteKey] = useState('')
+  const [demo, setDemo] = useState<DemoSignIn | null>(null)
   const [bootError, setBootError] = useState<string | null>(null)
 
   const loadMe = () =>
@@ -109,6 +123,7 @@ export default function App() {
       .then((st) => {
         setServerUrl(st.server_url ?? '')
         setCaptchaSiteKey(st.captcha_site_key ?? '')
+        setDemo(st.demo ?? null)
         if (!st.configured) {
           setBoot('setup')
           return
@@ -134,7 +149,7 @@ export default function App() {
   // After setup, the first project opens on its welcome screen.
   if (boot === 'setup') return <Setup onDone={(id) => window.location.assign(`/p/${encodeURIComponent(id)}/`)} />
   if (boot === 'login' || !me) {
-    return <Login onSignedIn={loadMe} captchaSiteKey={captchaSiteKey} />
+    return <Login onSignedIn={loadMe} captchaSiteKey={captchaSiteKey} demo={demo} />
   }
 
   const logout = () => {

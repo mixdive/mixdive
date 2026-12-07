@@ -23,7 +23,7 @@ var allowedAllProjects = map[string]string{
 // allowedDatabase lists every file outside this package that may use the
 // raw database, and why.
 var allowedDatabase = map[string]string{
-	"main.go":                   "module index creation at startup",
+	"main.go":                   "module index creation at startup, and the database's name in demo mode's log line",
 	"handlers/storage_stats.go": "collection and database statistics ($collStats, dbStats), which read no documents",
 }
 

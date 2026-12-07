@@ -1,17 +1,27 @@
 import { FormEvent, useState } from 'react'
-import { api } from '../api'
+import { api, DemoSignIn } from '../api'
 import Captcha from '../components/Captcha'
 import Logo from '../components/Logo'
 
 // Sign-in — in front of every console screen. Nobody signs up: an owner or
 // admin adds people under Settings → Members, with a first password. When
-// an owner or admin turned the captcha on, the form carries it.
-export default function Login({ onSignedIn, captchaSiteKey = '' }: { onSignedIn: () => void; captchaSiteKey?: string }) {
+// an owner or admin turned the captcha on, the form carries it. A server in
+// demo mode (and only one) opens the form filled in with its demo account.
+export default function Login({
+  onSignedIn,
+  captchaSiteKey = '',
+  demo = null,
+}: {
+  onSignedIn: () => void
+  captchaSiteKey?: string
+  demo?: DemoSignIn | null
+}) {
   const [token, setToken] = useState('')
   // Bumped after a refused submit: a captcha token is good for one check.
   const [round, setRound] = useState(0)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  // A demo opens with its account filled in: one click on Sign in.
+  const [email, setEmail] = useState(demo?.email ?? '')
+  const [password, setPassword] = useState(demo?.password ?? '')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -44,6 +54,12 @@ export default function Login({ onSignedIn, captchaSiteKey = '' }: { onSignedIn:
           <h1>Sign in</h1>
           <div className="sub">Product analytics for your apps and websites.</div>
           {error && <div className="banner warn">⚠ {error}</div>}
+          {demo && (
+            <div className="banner info">
+              A demo with the sample data of {demo.company}. It is read-only: look at everything, nothing you change is
+              saved.
+            </div>
+          )}
           <div className="field">
             <label>Email</label>
             <input type="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -56,7 +72,9 @@ export default function Login({ onSignedIn, captchaSiteKey = '' }: { onSignedIn:
           <button className="btn primary" style={{ width: '100%', justifyContent: 'center' }} disabled={busy}>
             Sign in
           </button>
-          <div className="auth-foot">No account, or forgot your password? An owner or admin of your organization can add you or set a new one.</div>
+          {!demo && (
+            <div className="auth-foot">No account, or forgot your password? An owner or admin of your organization can add you or set a new one.</div>
+          )}
         </form>
       </main>
     </div>
