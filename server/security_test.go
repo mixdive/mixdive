@@ -32,30 +32,51 @@ func TestServerRoutes(t *testing.T) {
 		cookies[role] = signIn(t, s, role)
 	}
 	outsider := signInTo(t, s, "nobody@a.example", nil)
+	// A token for the routes that name one: members and outsiders must not
+	// reach it, so it is still there for the owner to revoke at the end.
+	tok := models.AccessToken{Id: "tok-1", Hash: "h1", Name: "Cursor", AccountId: "someone", ProjectId: testProject, CreatedAt: time.Now().UTC()}
+	if _, err := s.Platform(store.ColAccessTokens).InsertOne(context.Background(), tok); err != nil {
+		t.Fatal(err)
+	}
 	routes := 0
 	for _, rt := range r.Routes() {
 		if !strings.HasPrefix(rt.Path, "/api/server") {
 			continue
 		}
 		routes++
+		path := strings.ReplaceAll(rt.Path, ":id", tok.Id)
 		body := ""
-		if rt.Method == http.MethodPut {
+		switch rt.Method {
+		case http.MethodPut, http.MethodPost:
 			body = `{"update_check":true}`
 		}
-		for role, want := range map[models.Role]int{models.RoleOwner: http.StatusOK, models.RoleAdmin: http.StatusOK, models.RoleMember: http.StatusNotFound} {
-			if rec := callIn(r, "", rt.Method, rt.Path, cookies[role], body); rec.Code != want {
+		roles := map[models.Role]int{models.RoleOwner: http.StatusOK, models.RoleAdmin: http.StatusOK, models.RoleMember: http.StatusNotFound}
+		if rt.Method == http.MethodDelete {
+			// Revoking is checked once, by the owner, after everyone else
+			// was refused.
+			roles = map[models.Role]int{models.RoleMember: http.StatusNotFound}
+		}
+		for role, want := range roles {
+			if rec := callIn(r, "", rt.Method, path, cookies[role], body); rec.Code != want {
 				t.Errorf("%s %s as %s: %d %s, want %d", rt.Method, rt.Path, role, rec.Code, rec.Body, want)
 			}
 		}
-		if rec := callIn(r, "", rt.Method, rt.Path, outsider, body); rec.Code != http.StatusNotFound {
+		if rec := callIn(r, "", rt.Method, path, outsider, body); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s with no membership: %d, want 404", rt.Method, rt.Path, rec.Code)
 		}
-		if rec := callIn(r, "", rt.Method, rt.Path, nil, body); rec.Code != http.StatusUnauthorized {
+		if rec := callIn(r, "", rt.Method, path, nil, body); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s signed out: %d, want 401", rt.Method, rt.Path, rec.Code)
 		}
+		if rt.Method == http.MethodDelete {
+			if rec := callIn(r, "", rt.Method, path, cookies[models.RoleOwner], ""); rec.Code != http.StatusNoContent {
+				t.Errorf("%s %s as owner: %d %s, want 204", rt.Method, rt.Path, rec.Code, rec.Body)
+			}
+		}
 	}
-	if routes != 2 {
-		t.Fatalf("%d server-settings routes, want 2", routes)
+	// Settings → Server, Settings → AI (read, save, test) and Settings → MCP
+	// access (read, save, revoke a token).
+	if routes != 8 {
+		t.Fatalf("%d server-settings routes, want 8", routes)
 	}
 	// The server URL is always editable here.
 	owner := cookies[models.RoleOwner]

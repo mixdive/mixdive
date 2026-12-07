@@ -252,6 +252,10 @@ func (w *Worker) process(ctx context.Context, item *models.QueueItem) error {
 		}
 		p.fallbackId = derivedId(item, 0)
 		return w.processItem(ctx, sc, item, &p, nil)
+	// A timeline entry from a deploy script (POST /ingest/timeline): the
+	// project's memory, not collected data, so no module gates it.
+	case "timeline":
+		return w.processTimeline(ctx, sc, item)
 	default:
 		return errBadKind(item.Kind)
 	}

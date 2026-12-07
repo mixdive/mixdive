@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
@@ -22,6 +24,8 @@ import (
 type tenant struct {
 	org, project, app, key, secret string
 	owner                          *http.Cookie
+	// The tenant's memory, dashboard and tokens (feedMemory).
+	question, timeline, knowledge, pin, token string
 }
 
 // feedTenant sends the same rich traffic into a tenant's project — events
@@ -64,7 +68,44 @@ func isolationFixture(t *testing.T) (*gin.Engine, *store.Store, tenant, tenant, 
 	feedTenant(t, r, b)
 	feedTenant(t, r, c)
 	drain(t, s)
+	feedMemory(t, r, s, &a)
+	feedMemory(t, r, s, &b)
+	feedMemory(t, r, s, &c)
 	return r, s, a, b, c
+}
+
+// feedMemory gives a tenant everything Ask and the memory keep: a saved
+// question with an evidence card, a timeline entry, a knowledge entry, a
+// pinned card, a personal token and a GitHub mapping — each carrying the
+// tenant's secret.
+func feedMemory(t *testing.T, r http.Handler, s *store.Store, tn *tenant) {
+	t.Helper()
+	sec := tn.secret
+	q := models.Question{
+		Id: "q-" + tn.project, AccountId: "x", AccountName: "Asker " + sec, Text: "Why " + sec,
+		Answer: "Because " + sec, Status: models.QuestionDone, CreatedAt: time.Now().UTC(),
+		Results: []models.QuestionResult{{Id: "r1", Tool: "get_project", Input: "{}",
+			Chart: &models.Chart{Kind: "table", Title: "Card " + sec, Columns: []string{"a"}, Rows: [][]string{{sec}}}}},
+	}
+	if _, err := s.Data(store.Scope{ProjectId: tn.project}).C(store.ColQuestions).InsertOne(context.Background(), q); err != nil {
+		t.Fatal(err)
+	}
+	tn.question = q.Id
+	post := func(method, path, body string) map[string]any {
+		t.Helper()
+		rec := callIn(r, tn.project, method, path, tn.owner, body)
+		if rec.Code >= 300 {
+			t.Fatalf("%s %s in %s: %d %s", method, path, tn.project, rec.Code, rec.Body)
+		}
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	tn.timeline = post(http.MethodPost, "/api/timeline", fmt.Sprintf(`{"kind":"release","title":"Release %[1]s","changed":"%[1]s"}`, sec))["id"].(string)
+	tn.knowledge = post(http.MethodPost, "/api/knowledge", fmt.Sprintf(`{"kind":"fact","title":"Fact %[1]s","body":"%[1]s"}`, sec))["id"].(string)
+	tn.pin = post(http.MethodPost, "/api/pins", fmt.Sprintf(`{"question_id":"%s","result_id":"r1","title":"Pin %s"}`, q.Id, sec))["id"].(string)
+	tn.token = post(http.MethodPost, "/api/mcp/tokens", fmt.Sprintf(`{"name":"Tok %s"}`, sec))["id"].(string)
+	post(http.MethodPut, "/api/settings/sources/github", fmt.Sprintf(`{"repos":[{"repo":"acme/%s"}]}`, sec))
 }
 
 // fillPath replaces a route's parameters with values that exist in the
@@ -92,6 +133,8 @@ func fillPath(t *testing.T, path string, tn tenant) string {
 			v = "o1"
 		case seg == ":id" && strings.HasPrefix(path, "/api/settings/apps/"):
 			v = tn.app
+		case seg == ":id" && strings.HasPrefix(path, "/api/questions/"):
+			v = tn.question
 		default:
 			t.Errorf("route %s: the isolation test does not know what to fill %s with — add it to fillPath", path, seg)
 			v = "x"
@@ -115,13 +158,27 @@ func TestNoProjectSeesAnother(t *testing.T) {
 		if rt.Method != http.MethodGet || !strings.HasPrefix(rt.Path, "/api/") || public[rt.Path] {
 			continue
 		}
-		if rt.Path == "/api/server" {
+		if rt.Path == "/api/server" || strings.HasPrefix(rt.Path, "/api/server/") {
 			// The server's own settings name no project: totals and
-			// settings, never a project's data.
-			rec := call(r, http.MethodGet, rt.Path, a.owner, "")
-			for _, leak := range []string{a.secret, b.secret, c.secret} {
-				if strings.Contains(rec.Body.String(), leak) {
-					t.Errorf("GET %s answers %q", rt.Path, leak)
+			// settings, never a project's data. Settings → MCP access lists
+			// the tokens of the admin's own organization (a's and its
+			// sibling c's), never another organization's.
+			for _, v := range []struct {
+				me    tenant
+				leaks []string
+			}{{a, []string{b.secret}}, {b, []string{a.secret, c.secret}}} {
+				rec := call(r, http.MethodGet, rt.Path, v.me.owner, "")
+				if rec.Code != http.StatusOK {
+					t.Errorf("GET %s as %s: %d", rt.Path, v.me.org, rec.Code)
+				}
+				leaks := v.leaks
+				if rt.Path == "/api/server" {
+					leaks = []string{a.secret, b.secret, c.secret}
+				}
+				for _, leak := range leaks {
+					if strings.Contains(rec.Body.String(), leak) {
+						t.Errorf("GET %s as %s answers %q", rt.Path, v.me.org, leak)
+					}
 				}
 			}
 			continue
@@ -148,7 +205,7 @@ func TestNoProjectSeesAnother(t *testing.T) {
 				}
 			}
 			// Naming the other tenant's project, or its organization.
-			otherPath := fillPath(t, rt.Path, tenant{org: other.org, app: other.app})
+			otherPath := fillPath(t, rt.Path, tenant{org: other.org, app: other.app, question: other.question})
 			rec = callIn(r, other.project, http.MethodGet, otherPath, me.owner, "")
 			if rec.Code != http.StatusNotFound && !(rt.Path == "/api/auth/me" && rec.Code == http.StatusOK) {
 				t.Errorf("GET %s as %s naming %s: %d, want 404", otherPath, me.org, other.project, rec.Code)
@@ -166,6 +223,14 @@ func TestNoProjectSeesAnother(t *testing.T) {
 	// are not vacuous.
 	if rec := call(r, http.MethodGet, "/api/events/purchase/log", a.owner, ""); !strings.Contains(rec.Body.String(), a.secret) {
 		t.Errorf("project a's own data is missing from its log: %s", rec.Body)
+	}
+	for _, path := range []string{"/api/timeline", "/api/knowledge", "/api/dashboard", "/api/questions", "/api/mcp/tokens", "/api/settings/sources", "/api/home"} {
+		if rec := call(r, http.MethodGet, path, a.owner, ""); !strings.Contains(rec.Body.String(), a.secret) {
+			t.Errorf("project a's own memory is missing from %s: %s", path, rec.Body)
+		}
+	}
+	if rec := call(r, http.MethodGet, "/api/server/mcp", a.owner, ""); !strings.Contains(rec.Body.String(), c.secret) {
+		t.Errorf("Settings → MCP access misses the sibling project's token: %s", rec.Body)
 	}
 }
 
@@ -186,6 +251,41 @@ func TestNoProjectChangesAnother(t *testing.T) {
 			if rec := callIn(r, a.project, w.method, w.path, a.owner, w.body); rec.Code != http.StatusNotFound {
 				t.Errorf("%s %s as a: %d %s, want 404", w.method, w.path, rec.Code, rec.Body)
 			}
+		}
+	}
+	// Inside a's project, the memory, dashboard, questions and tokens of b
+	// and of a's own sibling project c name nothing.
+	for _, other := range []tenant{b, c} {
+		for _, w := range []struct{ method, path, body string }{
+			{http.MethodPatch, "/api/timeline/" + other.timeline, `{"title":"taken"}`},
+			{http.MethodDelete, "/api/timeline/" + other.timeline, ""},
+			{http.MethodPatch, "/api/knowledge/" + other.knowledge, `{"confirm":true,"title":"taken"}`},
+			{http.MethodDelete, "/api/knowledge/" + other.knowledge, ""},
+			{http.MethodDelete, "/api/pins/" + other.pin, ""},
+			{http.MethodPost, "/api/pins", `{"question_id":"` + other.question + `","result_id":"r1"}`},
+			{http.MethodGet, "/api/questions/" + other.question, ""},
+			{http.MethodDelete, "/api/questions/" + other.question, ""},
+			{http.MethodDelete, "/api/mcp/tokens/" + other.token, ""},
+		} {
+			if rec := callIn(r, a.project, w.method, w.path, a.owner, w.body); rec.Code != http.StatusNotFound {
+				t.Errorf("%s %s as a: %d %s, want 404", w.method, w.path, rec.Code, rec.Body)
+			}
+		}
+	}
+	// Settings → MCP access revokes nothing of another organization.
+	if rec := callIn(r, "", http.MethodDelete, "/api/server/mcp/tokens/"+b.token, a.owner, ""); rec.Code != http.StatusNotFound {
+		t.Errorf("a revoking b's token: %d, want 404", rec.Code)
+	}
+	for _, tn := range []tenant{b, c} {
+		d := s.Data(store.Scope{ProjectId: tn.project})
+		for col, id := range map[string]string{store.ColTimeline: tn.timeline, store.ColKnowledge: tn.knowledge,
+			store.ColPins: tn.pin, store.ColQuestions: tn.question} {
+			if n, _ := d.C(col).CountDocuments(ctx, bson.M{"_id": id, "title": bson.M{"$ne": "taken"}}); n != 1 {
+				t.Errorf("%s's %s entry was changed or removed by a", tn.project, col)
+			}
+		}
+		if n, _ := s.Platform(store.ColAccessTokens).CountDocuments(ctx, bson.M{"_id": tn.token}); n != 1 {
+			t.Errorf("%s's token was revoked by a", tn.project)
 		}
 	}
 	// Naming b's project at all is refused before anything runs.

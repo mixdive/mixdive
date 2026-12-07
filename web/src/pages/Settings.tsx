@@ -1,13 +1,16 @@
 import { Fragment } from 'react'
 import { NavLink, useParams } from 'react-router-dom'
 import { useApp } from '../App'
+import Ai from './settings/Ai'
 import Apps from './settings/Apps'
 import General from './settings/General'
 import Logs from './settings/Logs'
+import Mcp from './settings/Mcp'
 import Models from '../modules/entities/SettingsModels'
 import Modules from './settings/Modules'
 import Organization, { Members } from './settings/Organization'
 import Server from './settings/Server'
+import Sources from './settings/Sources'
 import Storage from './settings/Storage'
 
 // Every settings panel belongs to one scope, and the subnav and the page
@@ -25,8 +28,11 @@ const PANELS: { key: string; label: string; scope: Scope; feature?: string }[] =
   { key: 'models', label: 'Data models', scope: 'project', feature: 'entities' },
   { key: 'storage', label: 'Storage', scope: 'project' },
   { key: 'logs', label: 'Logs', scope: 'project' },
+  { key: 'sources', label: 'Sources', scope: 'project' },
   { key: 'organization', label: 'General', scope: 'organization' },
   { key: 'members', label: 'Members', scope: 'organization' },
+  { key: 'ai', label: 'AI', scope: 'organization' },
+  { key: 'mcp', label: 'MCP access', scope: 'organization' },
   { key: 'server', label: 'Server', scope: 'organization' },
 ]
 
@@ -106,6 +112,9 @@ export default function Settings() {
           {current.key === 'organization' && <Organization />}
           {current.key === 'members' && <Members />}
           {current.key === 'server' && <Server />}
+          {current.key === 'ai' && <Ai />}
+          {current.key === 'mcp' && <Mcp />}
+          {current.key === 'sources' && <Sources />}
         </div>
       </div>
     </section>

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import {
   Account,
+  AiStatus,
   api,
   ApiError,
   DemoSignIn,
@@ -16,12 +17,18 @@ import {
 } from './api'
 import ReadOnlyNotice from './components/ReadOnlyNotice'
 import Sidebar from './components/Sidebar'
-import { landingPath, MODULES } from './modules'
+import { MODULES } from './modules'
 import AccountPage from './pages/Account'
+import Answer from './pages/Answer'
+import Ask from './pages/Ask'
+import ConnectAi from './pages/ConnectAi'
+import Dashboard from './pages/Dashboard'
+import Knowledge from './pages/Knowledge'
 import Login from './pages/Login'
 import Onboarding from './pages/Onboarding'
 import Settings from './pages/Settings'
 import Setup from './pages/Setup'
+import Timeline from './pages/Timeline'
 import Welcome from './pages/Welcome'
 
 interface AppState {
@@ -55,6 +62,16 @@ interface AppState {
   features: ModuleRow[]
   refreshFeatures: () => void
   featureEnabled: (key: string) => boolean
+  // Whether Ask can answer (GET /api/ai/status): null until known.
+  ai: AiStatus | null
+  refreshAi: () => void
+  // The server runs the read-only demo: Ask answers its suggested
+  // questions from prepared answers, and every change is refused.
+  demo: boolean
+  // What waits for a member in the project's memory — the sidebar's
+  // badges: timeline drafts and proposals, knowledge proposals.
+  pending: { timeline: number; knowledge: number }
+  refreshPending: () => void
 }
 
 const AppContext = createContext<AppState | null>(null)
@@ -159,7 +176,7 @@ function Shell() {
   const path = window.location.pathname
   const projectId = projectInPath()
   if (projectId) {
-    return <ProjectConsole projectId={projectId} me={me} serverUrl={serverUrl} onLogout={logout} />
+    return <ProjectConsole projectId={projectId} me={me} serverUrl={serverUrl} demo={demo !== null} onLogout={logout} />
   }
   if (path === '/account') return <AccountPage me={me} onLogout={logout} />
   // Signing in, or any other address: open the landing project.
@@ -180,11 +197,13 @@ function ProjectConsole({
   projectId,
   me,
   serverUrl,
+  demo,
   onLogout,
 }: {
   projectId: string
   me: Me
   serverUrl: string
+  demo: boolean
   onLogout: () => void
 }) {
   // Named before any request goes out.
@@ -195,6 +214,19 @@ function ProjectConsole({
   const [favorites, setFavorites] = useState<EventRow[]>([])
   const [models, setModels] = useState<ModelRow[]>([])
   const [features, setFeatures] = useState<ModuleRow[]>([])
+  const [ai, setAi] = useState<AiStatus | null>(null)
+  const [pending, setPending] = useState({ timeline: 0, knowledge: 0 })
+  const refreshAi = () => {
+    api.aiStatus().then(setAi).catch(() => {})
+  }
+  const refreshPending = () => {
+    api
+      .home()
+      .then((h) =>
+        setPending({ timeline: h.waiting.timeline_proposals + h.waiting.versions.length, knowledge: h.waiting.knowledge_proposals }),
+      )
+      .catch(() => {})
+  }
   // Whether the welcome screen's first module selection has happened.
   // Defaults true so a failed modules read never traps anyone on it.
   const [featuresChosen, setFeaturesChosen] = useState(true)
@@ -254,6 +286,12 @@ function ProjectConsole({
       })
   }, [projectId])
 
+  useEffect(() => {
+    if (!project) return
+    refreshAi()
+    refreshPending()
+  }, [project])
+
   // Re-runs when the enabled set changes (a Modules toggle), so the
   // sidebar's favorites and model links follow a re-enabled module.
   useEffect(() => {
@@ -305,7 +343,6 @@ function ProjectConsole({
   // An enabled module's screens exist; a disabled module's routes are
   // simply absent and fall through to the landing redirect.
   const enabledModules = MODULES.filter((m) => featureEnabled(m.key))
-  const landing = landingPath(featureEnabled)
 
   return (
     <AppContext.Provider
@@ -324,6 +361,11 @@ function ProjectConsole({
         features,
         refreshFeatures,
         featureEnabled,
+        ai,
+        refreshAi,
+        demo,
+        pending,
+        refreshPending,
       }}
     >
       {/* Every link inside the console is relative to its project. */}
@@ -335,9 +377,17 @@ function ProjectConsole({
               <div className="banner info">This project's collected data is being deleted. The screens fill again as new data arrives.</div>
             )}
             <Routes>
-              {/* The landing screen is the first enabled module's —
-                  Events while event analytics is on. */}
-              <Route path="/" element={landing ? <Navigate to={landing} replace /> : <NoFeatures admin={isAdmin} />} />
+              {/* Ask is the landing screen: the question box, today's
+                  numbers and what waits in the project's memory. It
+                  works without an AI key too (it says how to add one). */}
+              <Route path="/" element={<Navigate to="/ask" replace />} />
+              <Route path="/ask" element={<Ask />} />
+              <Route path="/ask/:id" element={<Answer />} />
+              <Route path="/timeline" element={<Timeline />} />
+              <Route path="/knowledge" element={<Knowledge />} />
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/connect-ai" element={<ConnectAi />} />
+
               {enabledModules.flatMap((m) =>
                 m.routes.map((r) => <Route key={r.path} path={r.path} element={r.element} />),
               )}
@@ -349,20 +399,5 @@ function ProjectConsole({
         </div>
       </BrowserRouter>
     </AppContext.Provider>
-  )
-}
-
-// NoFeatures renders at "/" when no module with a screen is enabled —
-// an edge state, but an honest one.
-function NoFeatures({ admin }: { admin: boolean }) {
-  return (
-    <section>
-      <h1>No modules enabled</h1>
-      <div className="page-sub">
-        {admin
-          ? 'Every module is turned off. Enable some under Settings → Modules.'
-          : 'Every module is turned off. Ask an admin to enable some under Settings → Modules.'}
-      </div>
-    </section>
   )
 }

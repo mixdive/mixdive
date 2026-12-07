@@ -16,6 +16,7 @@ import (
 
 	"github.com/mixdive/mixdive/module"
 	"github.com/mixdive/mixdive/store"
+	"github.com/mixdive/mixdive/tools"
 )
 
 // Mod returns the user-analytics module definition, its hooks bound to the
@@ -42,6 +43,7 @@ func Mod(s *store.Store) *module.Module {
 			Maintain: h.finishDeletions,
 		},
 		Indexes: ensureIndexes,
+		Tools:   []tools.Tool{topUsersTool(), findUsersTool(), getUserTool(), activeUsersTool()},
 	}
 }
 

@@ -16,7 +16,9 @@ const glyph = 6.4
 
 // Horizontal single-series bar chart (rounded right edge, value labels,
 // share-of-total tooltip). `unit` names what the share tooltip counts —
-// the Technology screen measures sessions or events.
+// the Technology screen measures sessions or events. `fmtValue` formats the
+// value labels and the tooltip value (an answer's evidence may be in %, $
+// or seconds); without it they are plain counts.
 //
 // The drawing width follows the container (measured, re-measured on
 // resize), so the chart renders 1:1 in a card of any width instead of
@@ -24,7 +26,15 @@ const glyph = 6.4
 // The label column grows with the width and long labels ellipsize into it
 // (full text in the tooltip and a <title>), instead of running off the
 // left edge.
-export default function BarChart({ rows, unit = 'events' }: { rows: BarRow[]; unit?: string }) {
+export default function BarChart({
+  rows,
+  unit = 'events',
+  fmtValue,
+}: {
+  rows: BarRow[]
+  unit?: string
+  fmtValue?: (n: number) => string
+}) {
   const { tipEl, showTip, hideTip } = useTip()
   const wrap = useRef<HTMLDivElement>(null)
   const [W, setW] = useState(480)
@@ -58,13 +68,13 @@ export default function BarChart({ rows, unit = 'events' }: { rows: BarRow[]; un
                 <div className="t-row">
                   <span className="t-swatch" style={{ background: '#2a78d6' }} />
                   {r.label}
-                  <span className="t-val">{fmtFull(r.v)}</span>
+                  <span className="t-val">{fmtValue ? fmtValue(r.v) : fmtFull(r.v)}</span>
                 </div>
                 <div className="t-title">{total > 0 ? ((r.v / total) * 100).toFixed(1) : '0.0'}% of {unit}</div>
               </>
             )
             return (
-              <g key={r.label}>
+              <g key={`${i}:${r.label}`}>
                 <text
                   x={padL - 10} y={y + barH / 2 + 4} textAnchor="end" fontSize="12.5" fill="var(--ink-2)"
                   onMouseMove={(e) => showTip(tip, e.clientX, e.clientY)} onMouseLeave={hideTip}
@@ -82,7 +92,7 @@ export default function BarChart({ rows, unit = 'events' }: { rows: BarRow[]; un
                   x={padL + w + 8} y={y + barH / 2 + 4} fontSize="12" fontWeight="600"
                   fill="var(--ink-2)" style={{ fontVariantNumeric: 'tabular-nums' }}
                 >
-                  {fmt(r.v)}
+                  {fmtValue ? fmtValue(r.v) : fmt(r.v)}
                 </text>
               </g>
             )

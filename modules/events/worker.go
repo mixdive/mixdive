@@ -77,6 +77,12 @@ func (h *hooks) eventPostGuard(ctx context.Context, ec *module.EventContext, _ m
 				"$setOnInsert": ec.Scope.Stamp(bson.M{"event_key": ec.EventKey, "day": day, "version": ec.Item.AppVersion}),
 				"$inc":         bson.M{"count": ec.Count},
 			}, options.Update().SetUpsert(true))
+		if err != nil {
+			return err
+		}
+		// A version seen for the first time may be a release the
+		// timeline should show.
+		return h.noteVersion(ctx, ec)
 	}
 	return err
 }

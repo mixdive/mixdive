@@ -250,6 +250,11 @@ func TestWritesAreRefused(t *testing.T) {
 		if r.Path == "/api/auth/login" || r.Path == "/api/auth/logout" {
 			continue
 		}
+		if r.Path == "/api/ask" {
+			// Ask streams prepared answers and refuses everything else
+			// with its own message (TestAskAnswersPreparedQuestions).
+			continue
+		}
 		writes++
 		req, _ := http.NewRequest(r.Method, srv.URL+fillPath(r.Path), strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "application/json")

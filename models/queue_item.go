@@ -18,7 +18,7 @@ const (
 // The tick claims items oldest-first, by Id.
 type QueueItem struct {
 	Id    string `bson:"_id"`  // sorted UUID (models.NewId) — also the queue's order
-	Kind  string `bson:"kind"` // "event" | "user" | "entity" | "track" | "item"
+	Kind  string `bson:"kind"` // "event" | "user" | "entity" | "track" | "item" | "timeline"
 	AppId string `bson:"app_id"`
 	// ProjectId is the project the API key's app belongs to
 	// (models.Project), stamped at enqueue: the worker scopes every

@@ -40,6 +40,8 @@ const (
 	ColCounters       = "counters"         // per-project queue totals
 	ColTicks          = "ticks"            // the minute tick's lock and clock (models.Tick)
 	ColSignInFailures = "sign_in_failures" // failed sign-ins per email, for the sign-in limit (models.SignInFailures)
+	ColAIUsage        = "ai_usage"         // the server's AI spending per UTC month (models.AIUsage)
+	ColAccessTokens   = "access_tokens"    // personal tokens for /mcp (models.AccessToken)
 )
 
 // Project collections: every document carries project_id.
@@ -66,6 +68,14 @@ const (
 	ColAggDeviceDays   = "agg_device_days"  // permanent (device, day) markers
 	ColAggVisitors     = "agg_visitors"     // permanent per-day visitor/session counters
 	ColAggDims         = "agg_dims"         // permanent per-dimension daily session counters
+
+	// Ask and the project's memory.
+	ColQuestions   = "questions"    // questions asked and the answers written (models.Question)
+	ColAppVersions = "app_versions" // first sighting of each app version (models.AppVersion)
+	ColTimeline    = "timeline"     // what the team did (models.TimelineEntry)
+	ColKnowledge   = "knowledge"    // what the team knows (models.KnowledgeEntry)
+	ColPins        = "pins"         // dashboard cards (models.Pin)
+	ColSources     = "sources"      // connected outside sources (models.GitHubSource)
 )
 
 // CollectedDataCollections lists every project collection that holds
@@ -83,16 +93,24 @@ var CollectedDataCollections = []string{
 	ColUsers, ColAggUser,
 	ColModels, ColEntities, ColAggEntity,
 	ColDevices, ColVisitorSessions, ColAggDeviceDays, ColAggVisitors, ColAggDims,
+	ColQuestions, ColAppVersions,
 }
 
+// ProjectConfigCollections are the project collections that are not
+// collected data: what the team made (apps and keys, the dashboard, the
+// connected sources) and what it remembers (the timeline and knowledge).
+// "Delete all collected data" keeps them; deleting the project removes
+// them.
+var ProjectConfigCollections = []string{ColApps, ColTimeline, ColKnowledge, ColPins, ColSources}
+
 // ProjectCollections is every project collection: the collected data plus
-// the project's apps.
-var ProjectCollections = append([]string{ColApps}, CollectedDataCollections...)
+// the project's configuration and memory.
+var ProjectCollections = append(append([]string{}, ProjectConfigCollections...), CollectedDataCollections...)
 
 var platformCollections = map[string]bool{
 	ColConfig: true, ColAccounts: true, ColOrganizations: true, ColMemberships: true,
 	ColProjects: true, ColSessions: true, ColCounters: true, ColTicks: true,
-	ColSignInFailures: true,
+	ColSignInFailures: true, ColAIUsage: true, ColAccessTokens: true,
 }
 
 func isProjectCollection(name string) bool {
@@ -271,6 +289,17 @@ func (s *Store) ensureIndexes(ctx context.Context) error {
 		// Sessions expire server-side via a TTL index.
 		{ColSessions, bson.D{{Key: "expires_at", Value: 1}}, options.Index().SetExpireAfterSeconds(0)},
 		{ColSessions, bson.D{{Key: "account_id", Value: 1}}, nil},
+		// Ask: the team's recent questions, newest first.
+		{ColQuestions, bson.D{{Key: ProjectField, Value: 1}, {Key: "created_at", Value: -1}}, nil},
+		// The project's memory, by time and by status.
+		{ColTimeline, bson.D{{Key: ProjectField, Value: 1}, {Key: "at", Value: -1}}, nil},
+		{ColTimeline, bson.D{{Key: ProjectField, Value: 1}, {Key: "status", Value: 1}}, nil},
+		{ColKnowledge, bson.D{{Key: ProjectField, Value: 1}, {Key: "status", Value: 1}, {Key: "updated_at", Value: -1}}, nil},
+		{ColPins, bson.D{{Key: ProjectField, Value: 1}, {Key: "position", Value: 1}}, nil},
+		{ColAppVersions, bson.D{{Key: ProjectField, Value: 1}, {Key: "app_id", Value: 1}}, nil},
+		// A personal token is found by its hash; an account lists its own.
+		{ColAccessTokens, bson.D{{Key: "hash", Value: 1}}, unique},
+		{ColAccessTokens, bson.D{{Key: "account_id", Value: 1}, {Key: "project_id", Value: 1}}, nil},
 		// A failed-sign-in count goes when its window ends.
 		{ColSignInFailures, bson.D{{Key: "expires_at", Value: 1}}, options.Index().SetExpireAfterSeconds(0)},
 	}

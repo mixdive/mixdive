@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/mixdive/mixdive/handlers"
+	"github.com/mixdive/mixdive/mcp"
 	"github.com/mixdive/mixdive/module"
 )
 
@@ -41,11 +42,25 @@ func Server(reg *module.Registry, src *Source) *gin.Engine {
 	session := api.Group("", auth.RequireSession())
 	session.GET("/auth/me", Me(src))
 	session.Group("/orgs/:orgId", requireOrg(src)).GET("/members", OrgMembersList(src))
-	session.Group("/server", requireServerAdmin()).GET("", ServerGet(src))
+	srv := session.Group("/server", requireServerAdmin())
+	srv.GET("", ServerGet(src))
+	srv.GET("/ai", ServerAIGet())
+	srv.GET("/mcp", ServerMcpGet())
 
 	authed := session.Group("", requireProject(src))
 	authed.GET("/project", ProjectGet(src))
 	authed.GET("/modules", ModulesList(reg))
+	// Ask on prepared answers, and the sample company's memory and
+	// dashboard.
+	authed.GET("/ai/status", AIStatus())
+	authed.GET("/home", Home())
+	authed.POST("/ask", Ask())
+	authed.GET("/questions", QuestionsList())
+	authed.GET("/questions/:id", QuestionGet())
+	authed.GET("/timeline", TimelineList())
+	authed.GET("/knowledge", KnowledgeList())
+	authed.GET("/dashboard", Dashboard())
+	authed.GET("/mcp/tokens", McpTokensList())
 
 	admin := authed.Group("", requireAdmin())
 	{
@@ -56,6 +71,7 @@ func Server(reg *module.Registry, src *Source) *gin.Engine {
 		admin.GET("/queue/stats", QueueStats())
 		admin.GET("/queue/failed", QueueFailed())
 		admin.GET("/queue/log", QueueLog())
+		admin.GET("/settings/sources", SourcesGet())
 	}
 
 	ev := requireModule(module.KeyEvents)
@@ -84,6 +100,9 @@ func Server(reg *module.Registry, src *Source) *gin.Engine {
 	r.GET(avatarPrefix+":file", Avatar())
 	r.GET(PreviewPath, Preview())
 	r.HEAD(PreviewPath, Preview()) // some crawlers check the image before fetching it
+	// No assistant reaches a demo over MCP: POST is refused as a write, GET
+	// answers as on a real server.
+	r.GET("/mcp", mcp.MethodNotAllowed())
 	r.NoRoute(SPAFallback())
 	return r
 }

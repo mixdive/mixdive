@@ -26,6 +26,7 @@ import (
 
 	"github.com/mixdive/mixdive/models"
 	"github.com/mixdive/mixdive/store"
+	"github.com/mixdive/mixdive/tools"
 )
 
 // The module keys. Stable identifiers: they are stored in the
@@ -213,4 +214,8 @@ type Module struct {
 	// reaches leftover data too). The scope is the project the account
 	// being deleted belongs to — a user id is only unique within one.
 	OnUserDelete func(ctx context.Context, s *store.Store, sc store.Scope, userId string) error
+	// Tools are the module's read-only tools for Ask and the MCP endpoint
+	// (modules/<key>/tool_<name>.go). Each names this module's key as its
+	// Module, so a disabled module's tools are not offered.
+	Tools []tools.Tool
 }

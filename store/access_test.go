@@ -18,6 +18,7 @@ var allowedAllProjects = map[string]string{
 	"queue/queue.go":               "what is left to process is one line for the whole server: claiming the oldest item",
 	"worker/tick.go":               "queue and increment-marker pruning, the same clock for every project",
 	"modules/users/user_delete.go": "finishing user deletions in every project, each then run in its own project",
+	"sources/github.go":            "finding the projects whose GitHub releases are due a read, each then read in its own project",
 }
 
 // allowedDatabase lists every file outside this package that may use the

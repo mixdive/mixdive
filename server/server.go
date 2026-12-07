@@ -15,6 +15,7 @@ import (
 
 	"github.com/mixdive/mixdive/captcha"
 	"github.com/mixdive/mixdive/handlers"
+	"github.com/mixdive/mixdive/mcp"
 	"github.com/mixdive/mixdive/module"
 	"github.com/mixdive/mixdive/platform"
 	"github.com/mixdive/mixdive/queue"
@@ -51,6 +52,9 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 	if guard.Captcha == nil {
 		guard.Captcha = captcha.New()
 	}
+	// Ask writes at most this many answers at once in one process; more
+	// are told to try again in a moment.
+	askSlots := handlers.NewAskSlots(4)
 	tick := func(ctx context.Context) (bool, error) {
 		rep, err := w.Tick(ctx)
 		return rep.Ran, err
@@ -79,9 +83,19 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 		ingest.POST("/entity", handlers.IngestEntity(s, q))
 		ingest.POST("/batch", handlers.IngestBatch(s, q))
 		ingest.POST("/user", handlers.IngestUser(s, q))
+		// A deploy script's or CI pipeline's timeline entry (backend keys).
+		ingest.POST("/timeline", handlers.IngestTimeline(s, q))
 		// Preflight for browser SDKs — IngestCORS answers and aborts.
 		ingest.OPTIONS("/*any", func(*gin.Context) {})
 	}
+
+	// The Model Context Protocol for assistants (Claude Code, Claude
+	// Desktop, Cursor), signed in with a personal access token: the same
+	// tools as Ask, on this server's data.
+	mcpSrv := mcp.New(s, reg)
+	r.POST("/mcp", mcpSrv.Handle())
+	r.GET("/mcp", mcp.MethodNotAllowed())
+	r.DELETE("/mcp", mcp.MethodNotAllowed())
 
 	// Public API: health, the minute tick, setup and sign-in.
 	api := r.Group("/api")
@@ -131,6 +145,14 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 	{
 		srv.GET("", handlers.ServerGet(s, chk))
 		srv.PUT("", handlers.ServerSave(s, guard))
+		// The AI provider every project asks through, and how assistants
+		// may reach /mcp.
+		srv.GET("/ai", handlers.ServerAIGet(s))
+		srv.PUT("/ai", handlers.ServerAISave(s))
+		srv.POST("/ai/test", handlers.ServerAITest(s))
+		srv.GET("/mcp", handlers.ServerMcpGet(s))
+		srv.PUT("/mcp", handlers.ServerMcpSave(s))
+		srv.DELETE("/mcp/tokens/:id", handlers.ServerMcpTokenDelete(s))
 	}
 
 	// One project, for the members of its organization. RequireProject
@@ -143,6 +165,34 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 		authed.GET("/project", handlers.ProjectGet(s))
 		// The enabled-modules list drives the sidebar and route table.
 		authed.GET("/modules", handlers.ModulesList(reg))
+
+		// Ask: questions answered by the agent with this server's tools,
+		// through the provider the organization connected.
+		authed.GET("/ai/status", handlers.AIStatus(s))
+		authed.GET("/home", handlers.Home(s))
+		authed.POST("/ask", handlers.Ask(s, reg, askSlots))
+		authed.GET("/questions", handlers.QuestionsList(s))
+		authed.GET("/questions/:id", handlers.QuestionGet(s))
+		authed.DELETE("/questions/:id", handlers.QuestionDelete(s))
+		// The project's memory: what the team did and what it knows.
+		// Every member writes it; the AI only proposes.
+		authed.GET("/timeline", handlers.TimelineList(s))
+		authed.POST("/timeline", handlers.TimelineCreate(s))
+		authed.PATCH("/timeline/:id", handlers.TimelineUpdate(s))
+		authed.DELETE("/timeline/:id", handlers.TimelineDelete(s))
+		authed.GET("/knowledge", handlers.KnowledgeList(s))
+		authed.POST("/knowledge", handlers.KnowledgeCreate(s))
+		authed.PATCH("/knowledge/:id", handlers.KnowledgeUpdate(s))
+		authed.DELETE("/knowledge/:id", handlers.KnowledgeDelete(s))
+		// The dashboard: pinned evidence cards, re-run on every view.
+		authed.GET("/dashboard", handlers.Dashboard(s, reg))
+		authed.POST("/pins", handlers.PinCreate(s, reg))
+		authed.PUT("/pins/order", handlers.PinsOrder(s))
+		authed.DELETE("/pins/:id", handlers.PinDelete(s))
+		// The signed-in account's own tokens for /mcp.
+		authed.GET("/mcp/tokens", handlers.McpTokensList(s))
+		authed.POST("/mcp/tokens", handlers.McpTokenCreate(s))
+		authed.DELETE("/mcp/tokens/:id", handlers.McpTokenDelete(s))
 	}
 
 	// The project's settings: the organization's owners and admins only.
@@ -162,6 +212,11 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 		admin.GET("/queue/stats", handlers.QueueStats(q))
 		admin.GET("/queue/failed", handlers.QueueFailed(s))
 		admin.GET("/queue/log", handlers.QueueLog(s))
+		// Connected sources: GitHub releases onto the timeline.
+		admin.GET("/settings/sources", handlers.SourcesGet(s))
+		admin.PUT("/settings/sources/github", handlers.SourcesGitHubSave(s))
+		admin.POST("/settings/sources/github/sync", handlers.SourcesGitHubSync(s))
+		admin.DELETE("/settings/sources/github", handlers.SourcesGitHubDelete(s))
 	}
 
 	// Every module registers its own routes, each behind its

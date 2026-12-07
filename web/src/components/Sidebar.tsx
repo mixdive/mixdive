@@ -3,7 +3,7 @@ import { matchPath, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Account, api, OrgSummary } from '../api'
 import { useApp } from '../App'
 import { initials } from '../format'
-import { MODULES, landingPath } from '../modules'
+import { MODULES } from '../modules'
 import Logo from './Logo'
 import Modal from './Modal'
 import { docsUrl } from './GettingStarted'
@@ -36,10 +36,47 @@ const starIcon = (
   </svg>
 )
 
+const askIcon = (
+  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+    <path d="M8 1.8l1.5 4.2 4.2 1.5-4.2 1.5L8 13.2 6.5 9 2.3 7.5 6.5 6z" />
+  </svg>
+)
+
+const timelineIcon = (
+  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M2 8h12" />
+    <path d="M5 5.5 7 8 5 10.5 3 8z" />
+    <path d="M11 5.5 13 8 11 10.5 9 8z" />
+  </svg>
+)
+
+const knowledgeIcon = (
+  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 2.5h7.5a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2z" />
+    <path d="M3 11.5a2 2 0 0 1 2-2h7.5" />
+  </svg>
+)
+
+const dashboardIcon = (
+  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+    <rect x="2.5" y="2.5" width="4.5" height="5" rx="1" />
+    <rect x="9" y="2.5" width="4.5" height="3" rx="1" />
+    <rect x="9" y="7.5" width="4.5" height="6" rx="1" />
+    <rect x="2.5" y="9.5" width="4.5" height="4" rx="1" />
+  </svg>
+)
+
+const connectIcon = (
+  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.5a3.5 3.5 0 0 1-7 0z" />
+    <path d="M8 11.5v2" />
+  </svg>
+)
+
 export default function Sidebar({ user, onLogout }: { user: Account; onLogout: () => void }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { favorites, models, featureEnabled, projectName, project, isAdmin } = useApp()
+  const { favorites, models, featureEnabled, projectName, project, isAdmin, pending } = useApp()
   const inSettings = pathname.startsWith('/settings')
   const [userMenu, setUserMenu] = useState(false)
   const [switcher, setSwitcher] = useState(false)
@@ -51,7 +88,7 @@ export default function Sidebar({ user, onLogout }: { user: Account; onLogout: (
   const onFavoriteReport = report != null && favorites.some((f) => f.key === report.params.key)
 
   const dataModels = featureEnabled('entities') ? models.filter((m) => !m.builtin) : []
-  const landing = landingPath(featureEnabled) ?? '/'
+  const landing = '/ask'
 
   const entryClass = (isActive: boolean, to: string) =>
     isActive && !(to === '/events' && onFavoriteReport) ? 'active' : ''
@@ -91,9 +128,38 @@ export default function Sidebar({ user, onLogout }: { user: Account; onLogout: (
       </div>
 
       <div className="nav">
-        {groups.map((g, i) => (
+        {/* Ask, the company's memory and the dashboard come first: they
+            belong to the project, whatever modules are on. */}
+        <NavLink to="/ask" className={({ isActive }) => (isActive ? 'active' : '')}>
+          {askIcon}
+          Ask
+        </NavLink>
+        <div className="nav-label" style={{ marginTop: 14 }}>Memory</div>
+        <NavLink to="/timeline" className={({ isActive }) => (isActive ? 'active' : '')}>
+          {timelineIcon}
+          <span style={{ flex: 1 }}>Timeline</span>
+          {pending.timeline > 0 && (
+            <span className="nav-badge" title={`${pending.timeline} waiting for a member`}>
+              {pending.timeline}
+            </span>
+          )}
+        </NavLink>
+        <NavLink to="/knowledge" className={({ isActive }) => (isActive ? 'active' : '')}>
+          {knowledgeIcon}
+          <span style={{ flex: 1 }}>Knowledge</span>
+          {pending.knowledge > 0 && (
+            <span className="nav-badge" title={`${pending.knowledge} waiting for a member`}>
+              {pending.knowledge}
+            </span>
+          )}
+        </NavLink>
+        <NavLink to="/dashboard" className={({ isActive }) => (isActive ? 'active' : '')}>
+          {dashboardIcon}
+          Dashboard
+        </NavLink>
+        {groups.map((g) => (
           <Fragment key={g.key}>
-            <div className="nav-label" style={i > 0 ? { marginTop: 14 } : undefined}>{g.title}</div>
+            <div className="nav-label" style={{ marginTop: 14 }}>{g.title}</div>
             {g.nav.map((e) => (
               <NavLink key={e.to} to={e.to} className={({ isActive }) => entryClass(isActive, e.to)}>
                 {e.icon}
@@ -125,6 +191,10 @@ export default function Sidebar({ user, onLogout }: { user: Account; onLogout: (
       </div>
 
       <div className="side-bottom">
+        <NavLink to="/connect-ai" className={({ isActive }) => `side-link${isActive ? ' active' : ''}`}>
+          {connectIcon}
+          Connect AI tools
+        </NavLink>
         <div className="gear-row">
           <div className="user-wrap">
             <button className="me" title="Account" onClick={() => setUserMenu((o) => !o)}>

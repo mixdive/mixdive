@@ -7,6 +7,7 @@ package events
 
 import (
 	"context"
+	"sync"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -50,6 +51,7 @@ func Mod(s *store.Store) *module.Module {
 			EventPostGuard: h.eventPostGuard,
 		},
 		Indexes: ensureIndexes,
+		Tools:   eventTools(),
 	}
 }
 
@@ -58,6 +60,10 @@ func Mod(s *store.Store) *module.Module {
 type hooks struct {
 	s     *store.Store
 	links linkCache
+	// versions remembers the (project, app, version) triples this process
+	// has recorded, so only an item carrying a version for the first time
+	// writes app_versions.
+	versions sync.Map
 }
 
 // ensureIndexes creates the module's read indexes: report series and

@@ -507,6 +507,21 @@ func TestDeleteCollectedDataKeepsTheProject(t *testing.T) {
 		if it, err := q.ClaimOldest(ctx); err == nil && it != nil {
 			_ = q.Resolve(ctx, it, models.QueueProcessed, "")
 		}
+		// A question asked of the data (collected data, deleted) and the
+		// team's memory and dashboard (kept).
+		d := s.Data(store.Scope{ProjectId: projectId})
+		now := time.Now().UTC()
+		for col, doc := range map[string]any{
+			store.ColQuestions: models.Question{Id: models.NewId(), Text: "Why?", Status: models.QuestionDone, CreatedAt: now},
+			store.ColTimeline:  models.TimelineEntry{Id: models.NewId(), Kind: "release", Title: "v2", At: now, Source: "manual", Status: "confirmed"},
+			store.ColKnowledge: models.KnowledgeEntry{Id: models.NewId(), Kind: "fact", Title: "ICP", Body: "Agencies", Status: "confirmed"},
+			store.ColPins:      models.Pin{Id: models.NewId(), Title: "Sign-ups", Tool: "query_events", Input: "{}"},
+			store.ColSources:   models.GitHubSource{Id: store.Scope{ProjectId: projectId}.Id("github"), Repos: []models.GitHubRepo{{Repo: "acme/app"}}},
+		} {
+			if _, err := d.C(col).InsertOne(ctx, doc); err != nil {
+				t.Fatalf("insert %s: %v", col, err)
+			}
+		}
 	}
 	fill(testProjectId)
 	fill(other)
@@ -550,6 +565,12 @@ func TestDeleteCollectedDataKeepsTheProject(t *testing.T) {
 		case store.ColApps:
 			if n != 1 {
 				t.Errorf("apps of the purged project = %d, want its one app kept", n)
+			}
+		case store.ColTimeline, store.ColKnowledge, store.ColPins, store.ColSources:
+			// The team's memory, dashboard and connected sources are not
+			// collected data.
+			if n != 1 {
+				t.Errorf("%s of the purged project = %d, want its one document kept", name, n)
 			}
 		case store.ColEvents:
 			if want := int64(len(w.reg.SeedEvents(nil))); n != want {

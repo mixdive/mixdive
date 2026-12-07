@@ -483,6 +483,351 @@ export interface ServerStatus {
   update: UpdateInfo
 }
 
+// ---- Ask (the AI layer) ----
+
+// Evidence a tool drew from its own output, so a number on screen is never
+// one the model typed. Every field but kind and title may be absent.
+// line: labels are days (YYYY-MM-DD, or week/month starts), one or more
+// series; bar: labels are categories, one series; table: columns + rows,
+// all strings; number: value, optional previous for a delta.
+export type ChartKind = 'line' | 'bar' | 'table' | 'number'
+
+export interface ChartSeries {
+  name: string
+  values: number[]
+}
+
+export interface Chart {
+  kind: ChartKind
+  title: string
+  unit?: string
+  labels?: string[]
+  series?: ChartSeries[]
+  columns?: string[]
+  rows?: string[][]
+  value?: number
+  previous?: number
+  // A console path the chart opens ("/events/sign_up").
+  link?: string
+}
+
+// One tool call the agent made while answering, r1, r2, … in call order.
+// input is the JSON object the model sent.
+export interface QuestionResult {
+  id: string
+  tool: string
+  input: unknown
+  chart: Chart | null
+  error: string
+  ms: number
+}
+
+export type QuestionStatus = 'running' | 'done' | 'error'
+
+// A question asked on the Ask screen and its answer. answer is restricted
+// markdown with [[rN]] markers where result rN's chart goes; its first
+// paragraph is the one-sentence verdict.
+export interface Question {
+  id: string
+  question: string
+  answer: string
+  status: QuestionStatus
+  error: string
+  account_name: string
+  created_at: string
+  follow_up_of: string
+  results: QuestionResult[]
+  provider: string
+  model: string
+  usage: { input_tokens: number; output_tokens: number }
+  // null when the model's price is unknown (local models, unknown ids).
+  cost_usd: number | null
+  duration_ms: number
+  steps: number
+}
+
+export interface QuestionSummary {
+  id: string
+  question: string
+  account_name: string
+  created_at: string
+  status: QuestionStatus
+}
+
+// Whether Ask can answer. configured is false until an owner or admin
+// connects a provider (and always in demo mode, where demo is true and the
+// suggested questions carry prepared answers). mcp: assistants may reach
+// /mcp.
+export interface AiStatus {
+  configured: boolean
+  provider: string
+  provider_label: string
+  model: string
+  mcp: boolean
+  demo: boolean
+}
+
+export interface AiProviderInfo {
+  key: string
+  label: string
+  default_model: string
+  // Known model ids; empty when the provider takes any name.
+  models: string[]
+  needs_key: boolean
+  needs_base_url: boolean
+  default_base_url: string
+}
+
+// Settings → AI. The key itself is never returned: key_set and the hint
+// ("…7c21") are all the console ever sees of it.
+export interface AiSettings {
+  configured: boolean
+  provider: string
+  model: string
+  base_url: string
+  key_set: boolean
+  key_hint: string
+  monthly_limit_usd: number
+  // Prices per million tokens an admin entered for an unlisted model; 0
+  // means the listed price. price_listed: the model has a listed price.
+  price_input: number
+  price_output: number
+  price_listed: boolean
+  tested: { at: string; ok: boolean; ms: number; error: string } | null
+  // This month's spending on the organization's provider account.
+  usage: { month: string; questions: number; usd: number; unpriced: number; resets_on: string }
+  providers: AiProviderInfo[]
+  demo?: boolean
+}
+
+// A partial update: only the fields sent are written.
+export interface AiSettingsUpdate {
+  provider?: string
+  model?: string
+  api_key?: string
+  base_url?: string
+  monthly_limit_usd?: number
+  price_input?: number
+  price_output?: number
+  clear_key?: boolean
+}
+
+export interface AiTestResult {
+  ok: boolean
+  model: string
+  ms: number
+  error: string
+}
+
+// The events of POST /api/ask's stream, in order: start, then any number
+// of text / tool / tool_done, then exactly one of done or error.
+export interface AskStart {
+  id: string
+  provider: string
+  model: string
+}
+
+export interface AskTool {
+  result_id: string
+  name: string
+  input: unknown
+}
+
+export interface AskToolDone {
+  result_id: string
+  name: string
+  ms: number
+  error: string
+  chart: Chart | null
+}
+
+// code is one of the stream's codes (not_configured, limit_reached, busy,
+// provider_error, timeout, failed), or, for an answer refused before the
+// stream started, invalid / unauthorized / forbidden / network.
+export interface AskError {
+  code: string
+  message: string
+}
+
+export interface AskHandlers {
+  start?: (e: AskStart) => void
+  text?: (e: { text: string }) => void
+  tool?: (e: AskTool) => void
+  tool_done?: (e: AskToolDone) => void
+  done?: (q: Question) => void
+  error?: (e: AskError) => void
+}
+
+// A tool input arrives as a JSON object, but a server may hand over the
+// JSON text it stored instead: read either as the object.
+function normInput(v: unknown): unknown {
+  if (typeof v !== 'string') return v ?? {}
+  try {
+    return JSON.parse(v)
+  } catch {
+    return v
+  }
+}
+
+// Fill in what a Go server leaves out (nil slices arrive as null, an
+// unknown price as an absent field), so screens never branch on it.
+export function normQuestion(q: Question): Question {
+  return {
+    ...q,
+    answer: q.answer ?? '',
+    error: q.error ?? '',
+    follow_up_of: q.follow_up_of ?? '',
+    results: (q.results ?? []).map((r) => ({ ...r, input: normInput(r.input), chart: r.chart ?? null, error: r.error ?? '' })),
+    usage: q.usage ?? { input_tokens: 0, output_tokens: 0 },
+    cost_usd: q.cost_usd ?? null,
+    duration_ms: q.duration_ms ?? 0,
+    steps: q.steps ?? 0,
+  }
+}
+
+
+// ---- The project's memory, the dashboard, MCP and sources ----
+
+export type EntryStatus = 'confirmed' | 'proposed' | 'needs_description' | 'dismissed'
+
+export interface TimelineEntry {
+  id: string
+  kind: string
+  title: string
+  changed: string
+  at: string
+  day: string
+  until: string | null
+  apps: string[]
+  app_version: string
+  link: string
+  source: string
+  status: EntryStatus
+  author_name: string
+  created_at: string
+}
+
+export interface TimelineData {
+  from: string
+  to: string
+  entries: TimelineEntry[]
+  waiting: TimelineEntry[]
+  series: { day: string; count: number }[]
+  // What the series counts: "sign_up" or every event.
+  metric: string
+  // The project's apps, for the names entries show and the form's picker.
+  apps: { id: string; name: string; platform: string }[]
+}
+
+export interface TimelineInput {
+  kind?: string
+  title?: string
+  changed?: string
+  day?: string
+  until?: string
+  apps?: string[]
+  app_version?: string
+  link?: string
+  status?: 'confirmed' | 'dismissed'
+}
+
+export interface KnowledgeEntry {
+  id: string
+  kind: string
+  title: string
+  body: string
+  status: EntryStatus
+  source: string
+  valid_until: string | null
+  retired: boolean
+  question_id: string
+  author_name: string
+  confirmed_by_name: string
+  confirmed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface KnowledgeInput {
+  kind?: string
+  title?: string
+  body?: string
+  valid_until?: string
+}
+
+export interface PinCard {
+  id: string
+  title: string
+  tool: string
+  input: unknown
+  question_id: string
+  account_name: string
+  created_at: string
+  chart: Chart | null
+  error: string
+}
+
+export interface HomeData {
+  ai: AiStatus
+  today: {
+    day: string
+    events: number
+    visitors: number | null
+    sign_ups: number | null
+    sign_ups_usual: number | null
+    people_week: number | null
+  }
+  waiting: { versions: TimelineEntry[]; knowledge_proposals: number; timeline_proposals: number }
+  suggestions: string[]
+  recent: QuestionSummary[]
+}
+
+export interface McpToken {
+  id: string
+  name: string
+  hint: string
+  created_at: string
+  last_used_at: string | null
+  account_name?: string
+  project_name?: string
+}
+
+export interface McpTokensData {
+  enabled: boolean
+  may_create: boolean
+  url: string
+  tokens: McpToken[]
+  groups: string[]
+  proposals: boolean
+  demo?: boolean
+}
+
+export interface McpSettings {
+  enabled: boolean
+  groups: string[]
+  all_groups: string[]
+  proposals: boolean
+  tokens_admins_only: boolean
+  url: string
+  tokens: McpToken[]
+  demo?: boolean
+}
+
+export interface GitHubRepo {
+  repo: string
+  app_id: string
+}
+
+export interface GitHubSource {
+  connected: boolean
+  token_set: boolean
+  token_hint: string
+  repos: GitHubRepo[]
+  last_sync_at: string | null
+  last_error: string
+  imported: number
+}
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -537,6 +882,136 @@ async function req<T>(path: string, init?: RequestInit, quiet = false): Promise<
   }
   if (res.status === 204) return undefined as T
   return res.json()
+}
+
+// ask POSTs a question to /api/ask and dispatches its Server-Sent Events
+// to the handlers as they arrive. EventSource cannot POST, so the stream is
+// read and parsed here. Everything that can go wrong ends in exactly one
+// `error` call: a refusal before the stream starts (400, 401, a demo's
+// 403, which also raises the read-only notice), a dropped connection, or a
+// stream that closes without `done`. Aborting the signal stops reading
+// and calls nothing.
+export async function ask(
+  question: string,
+  followUpOf: string | undefined,
+  handlers: AskHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  const fail = (code: string, message: string) => handlers.error?.({ code, message })
+  const body: { question: string; follow_up_of?: string } = { question }
+  if (followUpOf) body.follow_up_of = followUpOf
+
+  let res: Response
+  try {
+    res = await fetch('/api/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Project-Id': currentProject },
+      body: JSON.stringify(body),
+      signal,
+    })
+  } catch {
+    if (!signal?.aborted) fail('network', 'Could not reach the server. Check the connection and try again.')
+    return
+  }
+
+  if (!res.ok) {
+    let msg = res.statusText || `The server answered ${res.status}.`
+    let demoRefusal = false
+    try {
+      const j = await res.json()
+      if (j.error) msg = j.error
+      demoRefusal = j.demo === true
+    } catch {
+      /* non-JSON error body */
+    }
+    if (res.status === 401 && onUnauthorized) onUnauthorized()
+    if (demoRefusal && onReadOnly) onReadOnly(msg)
+    const code = res.status === 400 ? 'invalid' : res.status === 401 ? 'unauthorized' : res.status === 403 ? 'forbidden' : 'failed'
+    fail(code, msg)
+    return
+  }
+  if (!res.body) {
+    fail('failed', 'The server sent no answer.')
+    return
+  }
+
+  let finished = false
+  const dispatch = (raw: string) => {
+    let event = 'message'
+    const data: string[] = []
+    for (const line of raw.split('\n')) {
+      if (line === '' || line.startsWith(':')) continue
+      const colon = line.indexOf(':')
+      const field = colon < 0 ? line : line.slice(0, colon)
+      let value = colon < 0 ? '' : line.slice(colon + 1)
+      if (value.startsWith(' ')) value = value.slice(1)
+      if (field === 'event') event = value
+      else if (field === 'data') data.push(value)
+    }
+    if (data.length === 0 || finished) return
+    let payload: unknown
+    try {
+      payload = JSON.parse(data.join('\n'))
+    } catch {
+      return
+    }
+    switch (event) {
+      case 'start':
+        handlers.start?.(payload as AskStart)
+        break
+      case 'text':
+        handlers.text?.(payload as { text: string })
+        break
+      case 'tool': {
+        const t = payload as AskTool
+        handlers.tool?.({ ...t, input: normInput(t.input) })
+        break
+      }
+      case 'tool_done': {
+        const t = payload as AskToolDone
+        handlers.tool_done?.({ ...t, error: t.error ?? '', chart: t.chart ?? null })
+        break
+      }
+      case 'done':
+        finished = true
+        handlers.done?.(normQuestion(payload as Question))
+        break
+      case 'error': {
+        finished = true
+        const e = payload as Partial<AskError>
+        fail(e.code || 'failed', e.message || 'The answer could not be finished.')
+        break
+      }
+    }
+  }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })
+      // Events end at a blank line. A "\r" at the end of a chunk may be
+      // the first half of a "\r\n", so it waits for the next chunk.
+      const hold = buf.endsWith('\r') ? '\r' : ''
+      buf = (hold ? buf.slice(0, -1) : buf).replace(/\r\n?/g, '\n')
+      let cut: number
+      while ((cut = buf.indexOf('\n\n')) >= 0) {
+        dispatch(buf.slice(0, cut))
+        buf = buf.slice(cut + 2)
+      }
+      buf += hold
+    }
+    buf += decoder.decode()
+    if (buf.trim()) dispatch(buf.replace(/\r\n?/g, '\n'))
+  } catch {
+    if (signal?.aborted) return
+    if (!finished) fail('network', 'The connection dropped before the answer was finished.')
+    return
+  }
+  if (!finished && !signal?.aborted) fail('failed', 'The answer stopped before it was finished.')
 }
 
 export const api = {
@@ -659,4 +1134,74 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ confirm }),
     }),
+
+  // Ask: whether it can answer, the home around the question box, the
+  // project's newest questions, one question with its answer, and (ask,
+  // above) the streaming question.
+  aiStatus: () => req<AiStatus>('/api/ai/status'),
+  home: () => req<HomeData>('/api/home'),
+  questions: () =>
+    req<{ questions: QuestionSummary[] | null }>('/api/questions').then((r) => ({ questions: r.questions ?? [] })),
+  question: (id: string) => req<Question>(`/api/questions/${encodeURIComponent(id)}`).then(normQuestion),
+  deleteQuestion: (id: string) => req<void>(`/api/questions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  ask,
+
+  // The project's memory. Every member writes it; the AI only proposes.
+  timeline: (q: { days?: number; from?: string; to?: string }) => {
+    const p = new URLSearchParams()
+    if (q.from && q.to) {
+      p.set('from', q.from)
+      p.set('to', q.to)
+    } else p.set('days', String(q.days ?? 30))
+    return req<TimelineData>(`/api/timeline?${p}`)
+  },
+  addTimeline: (body: TimelineInput) => req<TimelineEntry>('/api/timeline', { method: 'POST', body: JSON.stringify(body) }),
+  updateTimeline: (id: string, body: TimelineInput) =>
+    req<TimelineEntry>(`/api/timeline/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteTimeline: (id: string) => req<void>(`/api/timeline/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  knowledge: () =>
+    req<{ entries: KnowledgeEntry[]; proposals: KnowledgeEntry[]; counts: Record<string, number> }>('/api/knowledge'),
+  addKnowledge: (body: KnowledgeInput & { propose?: boolean; question_id?: string }) =>
+    req<KnowledgeEntry>('/api/knowledge', { method: 'POST', body: JSON.stringify(body) }),
+  updateKnowledge: (id: string, body: KnowledgeInput & { confirm?: boolean }) =>
+    req<KnowledgeEntry>(`/api/knowledge/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteKnowledge: (id: string) => req<void>(`/api/knowledge/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // The dashboard: pinned evidence cards, re-run on every view.
+  dashboard: () => req<{ cards: PinCard[]; at: string }>('/api/dashboard'),
+  pin: (questionId: string, resultId: string, title?: string) =>
+    req<{ id: string; title: string }>('/api/pins', {
+      method: 'POST',
+      body: JSON.stringify({ question_id: questionId, result_id: resultId, title }),
+    }),
+  unpin: (id: string) => req<void>(`/api/pins/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  orderPins: (ids: string[]) => req<void>('/api/pins/order', { method: 'PUT', body: JSON.stringify({ ids }) }),
+
+  // Connect AI tools: the signed-in account's own tokens for /mcp.
+  mcpTokens: () => req<McpTokensData>('/api/mcp/tokens'),
+  createMcpToken: (name: string) =>
+    req<McpToken & { token: string }>('/api/mcp/tokens', { method: 'POST', body: JSON.stringify({ name }) }),
+  deleteMcpToken: (id: string) => req<void>(`/api/mcp/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Settings → AI and Settings → MCP access (the organization's owners and
+  // admins, server-wide).
+  aiSettings: () => req<AiSettings>('/api/server/ai'),
+  saveAiSettings: (body: AiSettingsUpdate) =>
+    req<AiSettings>('/api/server/ai', { method: 'PUT', body: JSON.stringify(body) }),
+  // Tries the form's unsaved values; a field left out falls back to the
+  // saved one, so a saved key works without retyping it.
+  testAi: (body: { provider?: string; model?: string; api_key?: string; base_url?: string }) =>
+    req<AiTestResult>('/api/server/ai/test', { method: 'POST', body: JSON.stringify(body) }),
+  mcpSettings: () => req<McpSettings>('/api/server/mcp'),
+  saveMcpSettings: (body: { enabled?: boolean; groups?: string[]; proposals?: boolean; tokens_admins_only?: boolean }) =>
+    req<McpSettings>('/api/server/mcp', { method: 'PUT', body: JSON.stringify(body) }),
+  revokeMcpToken: (id: string) => req<void>(`/api/server/mcp/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Settings → Sources (the project's): GitHub releases and the timeline API.
+  sources: () => req<{ github: GitHubSource; timeline_url: string }>('/api/settings/sources'),
+  saveGitHub: (body: { token?: string; clear_token?: boolean; repos?: GitHubRepo[] }) =>
+    req<GitHubSource>('/api/settings/sources/github', { method: 'PUT', body: JSON.stringify(body) }),
+  syncGitHub: () =>
+    req<{ read: number; error: string; github: GitHubSource }>('/api/settings/sources/github/sync', { method: 'POST' }),
+  disconnectGitHub: () => req<GitHubSource>('/api/settings/sources/github', { method: 'DELETE' }),
 }

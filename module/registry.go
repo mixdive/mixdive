@@ -7,6 +7,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 
 	"github.com/mixdive/mixdive/models"
+	"github.com/mixdive/mixdive/tools"
 )
 
 // Registry is the ordered list of the modules this binary carries. main.go
@@ -91,6 +92,16 @@ func disabledSet(disabled []string) map[string]bool {
 	out := make(map[string]bool, len(disabled))
 	for _, k := range disabled {
 		out[k] = true
+	}
+	return out
+}
+
+// Tools returns every registered module's tools in registry order, enabled
+// or not; tools.Offered filters them by the project's enabled set.
+func (r *Registry) Tools() []tools.Tool {
+	var out []tools.Tool
+	for _, m := range r.list {
+		out = append(out, m.Tools...)
 	}
 	return out
 }

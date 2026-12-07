@@ -11,10 +11,13 @@ import (
 const ReadOnlyMessage = "This is a demo: it is read-only, so changes are not saved."
 
 // signInRoutes are the writes a demo takes: signing in and out, which
-// change nothing anyone sees.
+// change nothing anyone sees, and asking a question, which streams a
+// prepared answer and stores nothing (Ask refuses any other question with
+// the demo's own 403).
 var signInRoutes = map[string]bool{
 	"/api/auth/login":  true,
 	"/api/auth/logout": true,
+	"/api/ask":         true,
 }
 
 // ReadOnly refuses every request that would change something, a console

@@ -6,6 +6,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/mixdive/mixdive/sources"
+
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -37,6 +39,9 @@ const (
 	// maintainBudget bounds the housekeeping, which runs first, so a
 	// backlog can never starve it and it can never starve the backlog.
 	maintainBudget = 15 * time.Second
+	// sourcesBudget bounds reading connected sources (GitHub releases)
+	// in one tick; what it does not reach waits for the next.
+	sourcesBudget = 12 * time.Second
 	// DrainParallel is how many items one tick processes at once. Processing
 	// an item mostly waits on the database, so one process can keep many in
 	// flight; the limit is what the database takes, not the CPU.
@@ -94,6 +99,11 @@ func (w *Worker) Tick(ctx context.Context) (TickReport, error) {
 	}
 	w.Maintain(mctx)
 	cancel()
+	// Connected sources: a project's GitHub releases are read at most once
+	// an hour, within their own short budget.
+	sctx, scancel := context.WithTimeout(ctx, sourcesBudget)
+	sources.SyncDue(sctx, w.store, nil)
+	scancel()
 
 	rep.Processed, rep.Failed, err = w.Drain(ctx, now.Add(tickBudget), DrainParallel)
 	if err != nil {

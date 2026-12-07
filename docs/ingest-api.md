@@ -369,6 +369,48 @@ record is a different thing and uses `user_id`/`users`.
 
 ---
 
+## POST /ingest/timeline
+
+Puts something the team did on the project's timeline: a deploy, a release,
+a campaign, an incident, an experiment. Ask cites these entries when they
+explain a change in the numbers, and every chart in the console shows them
+as markers. It is meant for deploy scripts and CI pipelines.
+
+Only the key of an app whose platform is `backend` or `other` may write the
+timeline: a `web`, `ios` or `android` key ships inside a client anyone can
+read, and the timeline is the team's own record. Any other key answers
+`403`.
+
+```json
+{
+  "id": "deploy-4812",
+  "kind": "release",
+  "title": "Web app 2.3.0",
+  "description": "Onboarding step 2 now asks for the team size and the company domain.",
+  "timestamp": "2026-11-23T09:00:00Z",
+  "app_version": "2.3.0",
+  "link": "https://github.com/acme/app/releases/tag/v2.3.0"
+}
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `title` | yes | What happened, 1 to 140 characters. |
+| `kind` | no | One of `release`, `campaign`, `pricing`, `incident`, `experiment`, `announcement`, `other`. Default `release`. |
+| `description` | no | What changed, at most 2,000 characters. Answers quote it when they cite the entry. |
+| `id` | no | Up to 128 characters, a string or a number. The same id updates the entry instead of adding another, so a pipeline can send its deploy again; an entry a member removed stays removed. Without one, the entry is keyed by its queue item (a retry still lands on the same entry). |
+| `timestamp` | no | RFC 3339. Default: when the request arrived. |
+| `until` | no | RFC 3339, not before `timestamp`: an entry that lasts, such as a campaign. |
+| `app_version` | no | The version the entry is about, at most 64 characters. Default: the `X-App-Version` header. A version Mixdive detected on its own and was waiting for a description is settled by an entry that names it. |
+| `link` | no | An `http(s)` URL, at most 512 characters. |
+
+The entry is attributed to the app whose key sent it. Like every ingest
+endpoint it answers `202` once the request is stored, and the minute tick
+writes the entry; a malformed one (an unknown `kind`, a missing `title`)
+fails its queue item, visible under Settings → Logs.
+
+---
+
 ## Worked example: a social product
 
 A like, where the liker and the post's author are both related to the
@@ -415,6 +457,9 @@ through `models`, not through the id.
 - Respect the 32 KB request cap; split batches to stay under it.
 - Offer setters for the event measures (`count`, `sum`, `duration`) and for
   every predefined profile field, so callers never spell wire field names.
+- Server-side SDKs offer a call for `POST /ingest/timeline` (a deploy, an
+  incident), taking the same fields; browser and mobile SDKs do not, since
+  their keys cannot write the timeline.
 - Offer a constructor per built-in event (`login`, `sign_up`, `page_view`,
   see **Concepts**) that pre-fills the key and takes the event's recommended
   parameter. `session_end` is the exception: browser SDKs send it
