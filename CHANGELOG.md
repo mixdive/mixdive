@@ -8,6 +8,10 @@ The full release history is at [docs.mixdive.com/reference/version-history](http
 
 - **Demo mode.** `IS_DEMO=1` (with Docker: `docker run -e IS_DEMO=1 -p 8080:8080 mixdive/mixdive`) serves the console with a sample online store kept in memory, so every screen has data. It needs no MongoDB and nothing calling the minute tick, and today's activity keeps arriving as the day goes on. A demo is read-only: its sign-in form opens filled in with a demo account, and every change, ingest included, is refused with a notice. Off unless set; any value other than `1`/`0` or `true`/`false` stops the server at startup.
 
+### Fixed
+
+- **Building the image without BuildKit.** Docker's legacy builder, which Cloud Build's docker step and Cloud Run's deploy-from-a-repository use by default, stopped at the first line with "failed to parse platform". The Dockerfile now builds with either builder.
+
 ## 0.3.0, 3 December 2026: the first open-source release
 
 Mixdive's server is open source under the GNU AGPL v3, free, with every feature in this repository. One server now holds an organization with as many projects as you need, each with its own apps, keys, modules, retention and data.

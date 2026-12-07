@@ -14,8 +14,14 @@
 # therefore needs no emulation, which is why `docker buildx build
 # --platform linux/amd64,linux/arm64` takes about as long as one image.
 #
+# BuildKit sets BUILDPLATFORM. Docker's legacy builder, which Cloud Build's
+# docker step and Cloud Run's "deploy from a repository" use unless
+# DOCKER_BUILDKIT=1 is set, leaves it empty, and an empty --platform stops
+# the build ("failed to parse platform"). The fallback is linux/amd64, the
+# machines those builds run on.
+#
 # --- Stage 1: build the web application ---
-FROM --platform=$BUILDPLATFORM node:22-alpine AS webbuild
+FROM --platform=${BUILDPLATFORM:-linux/amd64} node:22-alpine AS webbuild
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json* ./
 RUN npm ci || npm install
@@ -23,7 +29,7 @@ COPY web/ ./
 RUN npm run build
 
 # --- Stage 2: build the Go binary (web app embedded) ---
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS gobuild
+FROM --platform=${BUILDPLATFORM:-linux/amd64} golang:1.27-alpine AS gobuild
 WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download
