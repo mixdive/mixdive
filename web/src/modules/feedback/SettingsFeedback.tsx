@@ -26,34 +26,31 @@ function newSecret(): string {
   return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-function goSnippet(origins: string[]): string {
-  return `import mixdivefeedback "github.com/mixdive/mixdive-feedback-go"
-
-feedback := mixdivefeedback.New("", os.Getenv("MIXDIVE_FEEDBACK_SECRET"))
-
-// Where the portal answers: people are sent back only there.
-var portalOrigins = map[string]bool{${origins.map((o) => `"${o}": true`).join(', ')}}
+// goSnippet uses the Go SDK, which checks the callback against the
+// portal's addresses: its own domain, and its page on the server (a path
+// there allows that portal's pages and nothing else on the server).
+function goSnippet(portals: string[]): string {
+  return `import "github.com/mixdive/mixdive-go"
 
 // Your sign-in page for the portal. The person is signed in to your
 // app here, as on any other page of it.
 func feedbackSignIn(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
-	back := r.URL.Query().Get("callback_url")
-	u, err := url.Parse(back)
-	if err != nil || !portalOrigins[u.Scheme+"://"+u.Host] {
+	back, err := mixdive.NewFeedbackSignIn(user.Id).
+		SetName(user.Name).
+		SetPicture(user.PhotoUrl).
+		RedirectURL(os.Getenv("MIXDIVE_FEEDBACK_SECRET"), r.URL.Query().Get("callback_url"),
+			// Where the portal answers: people are sent back only there.
+			${portals.map((p) => `"${p}"`).join(', ')})
+	if errors.Is(err, mixdive.ErrFeedbackCallback) {
 		http.Error(w, "unknown portal", http.StatusBadRequest)
 		return
 	}
-	token, err := feedback.CustomSSOToken(user.Id, user.Name, user.PhotoUrl, time.Hour)
 	if err != nil {
 		http.Error(w, "try again", http.StatusInternalServerError)
 		return
 	}
-	sep := "?"
-	if strings.Contains(back, "?") {
-		sep = "&"
-	}
-	http.Redirect(w, r, back+sep+"auth.custom="+url.QueryEscape(token), http.StatusFound)
+	http.Redirect(w, r, back, http.StatusFound)
 }`
 }
 
@@ -66,7 +63,7 @@ const b64 = (v) => Buffer.from(JSON.stringify(v)).toString('base64url')
 function feedbackToken(user) {
   const head = b64({ alg: 'HS256', typ: 'JWT' })
   const claims = b64({ userId: user.id, username: user.name, photoUrl: user.photo,
-    exp: Math.floor(Date.now() / 1000) + 3600 })
+    exp: Math.floor(Date.now() / 1000) + 600 })
   const sig = createHmac('sha256', process.env.MIXDIVE_FEEDBACK_SECRET)
     .update(head + '.' + claims).digest('base64url')
   return head + '.' + claims + '.' + sig
@@ -182,6 +179,7 @@ export default function SettingsFeedback() {
     // keep the address as given
   }
   const origins = [own, ...(domain ? [`https://${domain}`] : [])]
+  const portals = [...(domain ? [`https://${domain}`] : []), address]
 
   return (
     <form onSubmit={submit}>
@@ -305,7 +303,7 @@ export default function SettingsFeedback() {
             </button>
           ))}
         </div>
-        <pre className="snippet wrap">{lang === 'go' ? goSnippet(origins) : nodeSnippet(origins)}</pre>
+        <pre className="snippet wrap">{lang === 'go' ? goSnippet(portals) : nodeSnippet(origins)}</pre>
         <div className="hint" style={{ marginTop: 6 }}>
           The earlier Mixdive feedback platform's token works here unchanged.{' '}
           <a className="link" href={docsUrl('/console/feedback/')} target="_blank" rel="noreferrer">The full guide →</a>

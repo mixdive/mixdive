@@ -26,8 +26,9 @@ import (
 //	exp, nbf              honored when present
 //
 // This is the earlier feedback platform's token, unchanged, so an app
-// that signed its users in there signs them in here with the same code
-// (the mixdive-feedback-go SDK's CustomSSOToken mints exactly this).
+// that signed its users in there signs them in here with the same code.
+// The Go SDK's NewFeedbackSignIn mints it (as did the earlier
+// mixdive-feedback-go SDK's CustomSSOToken); it sends no nbf.
 
 // signIn is the person a valid token names.
 type signIn struct {
