@@ -1,6 +1,7 @@
-import { Fragment } from 'react'
+import { Fragment, ReactElement } from 'react'
 import { NavLink, useParams } from 'react-router-dom'
 import { useApp } from '../App'
+import { MODULES } from '../modules'
 import Ai from './settings/Ai'
 import Apps from './settings/Apps'
 import General from './settings/General'
@@ -21,7 +22,9 @@ import Storage from './settings/Storage'
 // it.
 type Scope = 'project' | 'organization'
 
-const PANELS: { key: string; label: string; scope: Scope; feature?: string }[] = [
+type Panel = { key: string; label: string; scope: Scope; feature?: string; element?: ReactElement }
+
+const PANELS: Panel[] = [
   { key: 'general', label: 'General', scope: 'project' },
   { key: 'apps', label: 'Apps & API keys', scope: 'project' },
   { key: 'modules', label: 'Modules', scope: 'project' },
@@ -42,7 +45,13 @@ const PANELS: { key: string; label: string; scope: Scope; feature?: string }[] =
 export default function Settings() {
   const { isAdmin, featureEnabled, project } = useApp()
   const { panel: rawPanel = 'general' } = useParams()
-  const panels = PANELS.filter((p) => isAdmin && (!p.feature || featureEnabled(p.feature)))
+  // A module's own panels follow the project's panels it sits among,
+  // after Data models, while the module is on.
+  const modulePanels: Panel[] = MODULES.flatMap((m) =>
+    (m.settings ?? []).map((p) => ({ key: p.key, label: p.label, scope: 'project' as Scope, feature: m.key, element: p.element })),
+  )
+  const all: Panel[] = [...PANELS.slice(0, 4), ...modulePanels, ...PANELS.slice(4)]
+  const panels = all.filter((p) => isAdmin && (!p.feature || featureEnabled(p.feature)))
   // An unknown panel (or a disabled module's) falls back to the first one.
   const current = panels.find((p) => p.key === rawPanel) ?? panels[0]
 
@@ -115,6 +124,7 @@ export default function Settings() {
           {current.key === 'ai' && <Ai />}
           {current.key === 'mcp' && <Mcp />}
           {current.key === 'sources' && <Sources />}
+          {current.element}
         </div>
       </div>
     </section>

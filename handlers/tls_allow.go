@@ -20,17 +20,19 @@ import (
 const tlsAllowTTL = 30 * time.Second
 
 // TLSAllow answers the reverse proxy's question "may I get a certificate for
-// this name?" (compose.yaml runs Caddy with on-demand TLS pointed here). The
-// only name that gets a yes is the host of the server URL from the setup
+// this name?" (compose.yaml runs Caddy with on-demand TLS pointed here). A
+// name gets a yes when it is the host of the server URL from the setup
 // wizard, which is what removes the proxy from the list of things a
 // person configures by hand: fill in the form, open the address, the
-// certificate is issued on the first request.
+// certificate is issued on the first request. claimed adds the names a
+// module serves on its own (module.Hosts), each one set by an owner or an
+// admin in the console: a feedback portal's domain.
 //
 // Everything else is a 403, including every name before setup has run. That
 // matters: the endpoint is reachable from the proxy alone, but a certificate
 // authority is not free to talk to, and an open answer here would let anyone
 // pointing a DNS record at this machine spend its rate limit.
-func TLSAllow(s *store.Store) gin.HandlerFunc {
+func TLSAllow(s *store.Store, claimed func(ctx context.Context, host string) bool) gin.HandlerFunc {
 	var (
 		mu      sync.RWMutex
 		allowed string
@@ -53,12 +55,16 @@ func TLSAllow(s *store.Store) gin.HandlerFunc {
 		return h
 	}
 	return func(c *gin.Context) {
+		ctx := c.Request.Context()
 		asked := strings.ToLower(strings.TrimSpace(c.Query("domain")))
-		if h := host(c.Request.Context()); h == "" || asked != h {
-			c.Status(http.StatusForbidden)
+		h := host(ctx)
+		// A claimed name is one an admin set in the console, so none exists
+		// before setup; claimed answers from memory.
+		if asked != "" && ((h != "" && asked == h) || (claimed != nil && claimed(ctx, asked))) {
+			c.Status(http.StatusOK)
 			return
 		}
-		c.Status(http.StatusOK)
+		c.Status(http.StatusForbidden)
 	}
 }
 

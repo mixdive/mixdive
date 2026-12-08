@@ -28,6 +28,11 @@ type Project struct {
 	// ModulesChosen flips true on the first module-selection save: until
 	// then the console greets admins with the welcome screen.
 	ModulesChosen bool `bson:"modules_chosen,omitempty"`
+	// KnownModules lists the opt-in modules this project has been offered.
+	// An opt-in module starts in DisabledModules once, when the project
+	// first meets it (at creation, or when a new version brings it), and
+	// is never switched off again by the server after an admin turns it on.
+	KnownModules []string `bson:"known_modules,omitempty"`
 	// DeletingAt is set when the project is deleted (on its own or with its
 	// organization). From that moment nobody sees it and its keys stop
 	// working; the minute tick deletes its data and then the project

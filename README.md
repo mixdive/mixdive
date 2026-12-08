@@ -28,6 +28,7 @@ Most teams have the same handful of questions. Is the new feature used? Who are 
 - **A page for every customer.** Everything one person did, across your website, apps and backend, with the roles that matter to you kept apart: the likes someone *gave* and the likes they *received* are two numbers, not one.
 - **A page for every order, account or ticket.** Your own business objects ("data models") get their own screens, so "what happened to order 20481" or "how active is the Acme workspace" is one click away.
 - **Website and product in one place.** Visitors, pages and technology beside your product events, from the same web tag, without cookies.
+- **A feedback portal, if you want one.** Your users sign in with their account in your app, post requests and vote, on a domain of yours if you like. You see every request ranked by votes, next to what Mixdive knows about each person who asked.
 - **Built for teams.** Owners, admins and members; as many projects as you need, each with its own keys, settings and data, and none of them able to see another's.
 - **Your data stays with you.** Mixdive runs on your own infrastructure, and nothing you collect leaves your network.
 - **Free, with nothing held back.** Every feature is in this repository under the AGPL-3.0. No paid edition, no limits on events, projects or people.
@@ -128,7 +129,7 @@ queue/         the ingestion queue: leases, oldest-first claims, retries
 worker/        processing: decoding, the exactly-once guard, module hooks, the minute tick
 handlers/      core HTTP handlers, one per file
 module/        the feature-module contract and registry
-modules/       one package per feature module: events, webstats, users, entities
+modules/       one package per feature module: events, webstats, users, entities, feedback
 captcha/       the optional sign-in captcha (Cloudflare Turnstile)
 platform/      creating the organization and its projects, deleting projects
 server/        the router and the embedded console

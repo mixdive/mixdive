@@ -65,8 +65,8 @@ func CreateOrganization(ctx context.Context, s *store.Store, reg *module.Registr
 }
 
 // CreateProject creates a project in an organization, every module enabled
-// and its built-in events seeded, so its first screens have something to
-// name before the first event arrives.
+// except the opt-in ones, and its built-in events seeded, so its first
+// screens have something to name before the first event arrives.
 func CreateProject(ctx context.Context, s *store.Store, reg *module.Registry, orgId, name string) (*models.Project, error) {
 	name, err := CleanName(name)
 	if err != nil {
@@ -75,14 +75,35 @@ func CreateProject(ctx context.Context, s *store.Store, reg *module.Registry, or
 	p := models.Project{
 		Id: models.NewId(), OrgId: orgId, Name: name,
 		RetentionDays: models.DefaultRetentionDays, CreatedAt: time.Now().UTC(),
+		DisabledModules: reg.OptIn(), KnownModules: reg.OptIn(),
 	}
 	if _, err := s.Platform(store.ColProjects).InsertOne(ctx, p); err != nil {
 		return nil, err
 	}
-	if err := s.SeedBuiltinEvents(ctx, store.Scope{ProjectId: p.Id}, reg.SeedEvents(nil)); err != nil {
+	if err := s.SeedBuiltinEvents(ctx, store.Scope{ProjectId: p.Id}, reg.SeedEvents(p.DisabledModules)); err != nil {
 		return nil, err
 	}
 	return &p, nil
+}
+
+// IntroduceModules switches every opt-in module off in the projects that
+// have not met it yet — the projects created before this binary carried
+// it — and records that they have, so an admin who turns it on later is
+// never overruled. Run at startup; a project already introduced is not
+// touched, so it costs one query per opt-in module.
+func IntroduceModules(ctx context.Context, s *store.Store, reg *module.Registry) error {
+	for _, key := range reg.OptIn() {
+		res, err := s.Platform(store.ColProjects).UpdateMany(ctx,
+			bson.M{"known_modules": bson.M{"$ne": key}},
+			bson.M{"$addToSet": bson.M{"disabled_modules": key, "known_modules": key}})
+		if err != nil {
+			return err
+		}
+		if res.ModifiedCount > 0 {
+			log.Printf("platform: module %s starts switched off in %d existing project(s)", key, res.ModifiedCount)
+		}
+	}
+	return nil
 }
 
 // ---- deletion ----

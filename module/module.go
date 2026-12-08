@@ -55,12 +55,54 @@ const (
 // the signed-in account's membership, and handlers reach its data only
 // through handlers.Data(c, s). Registry lets a module's handler run every
 // module's deletion hooks (the users module's delete flow).
+//
+// Public is the server's root, for the rare module with pages people
+// outside the organization open (the feedback module's portal). Nothing
+// there is signed in to the console and no project is resolved: such a
+// route finds its project itself, checks the module is enabled there with
+// Store.ModuleDisabled, and reaches the data only through Store.Data with
+// that project's scope.
+//
+// Hosts is where such a module claims host names of its own (a portal on
+// feedback.example.com), served by its handler instead of the server's
+// routes; nil where there is no server to claim on.
 type RouteDeps struct {
 	Authed *gin.RouterGroup // any member of the project's organization
 	Admin  *gin.RouterGroup // additionally the organization's owners and admins
+	Public gin.IRouter
+	Hosts  *Hosts
 	Gate   gin.HandlerFunc
 	Store  *store.Store
 	Reg    *Registry
+}
+
+// DemoDeps is what a module's demo routes receive in demo mode, where
+// there is no database: the same route groups as RouteDeps, the demo's own
+// module gate, and what the sample company offers a module that brings its
+// own sample data (the feedback module's requests are written by the
+// sample's customers).
+type DemoDeps struct {
+	Authed *gin.RouterGroup
+	Admin  *gin.RouterGroup
+	Public gin.IRouter
+	Gate   gin.HandlerFunc
+	// ProjectId is the project a console request names; SampleProject is
+	// the one the sample company's data belongs to (the others are empty).
+	ProjectId     func(*gin.Context) string
+	SampleProject string
+	// People are the sample's users, the most recently seen first.
+	People func() []DemoPerson
+	// Photo turns a sample user's photo address into one the demo serves
+	// on the address the request came in on.
+	Photo func(c *gin.Context, picture string) string
+	// ServerUrl is the sample company's server address.
+	ServerUrl string
+}
+
+// DemoPerson is one of the sample company's users.
+type DemoPerson struct {
+	Id, Name, Picture   string
+	FirstSeen, LastSeen time.Time
 }
 
 // ProcErr is a permanent processing error (malformed payloads, impossible
@@ -201,6 +243,12 @@ type Module struct {
 	// Seeds are the built-in events this module defines, seeded whenever
 	// the module is enabled (idempotent, store.SeedBuiltinEvents).
 	Seeds []models.BuiltinEvent
+	// OptIn modules start switched off: in a new project, and in every
+	// project that existed before the module did (platform.IntroduceModules),
+	// until an admin turns them on. For a module that is a product of its
+	// own rather than another view of the same data (the feedback module,
+	// which opens a public portal).
+	OptIn bool
 
 	// Routes registers the module's API routes.
 	Routes func(RouteDeps)
@@ -218,4 +266,9 @@ type Module struct {
 	// (modules/<key>/tool_<name>.go). Each names this module's key as its
 	// Module, so a disabled module's tools are not offered.
 	Tools []tools.Tool
+	// Demo registers the module's read routes in demo mode, serving its
+	// own sample. Nil for the modules whose demo twins live in package
+	// demo, where the sample company's events, users and records are
+	// generated.
+	Demo func(DemoDeps)
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/mixdive/mixdive/module"
 	"github.com/mixdive/mixdive/modules/entities"
 	"github.com/mixdive/mixdive/modules/events"
+	"github.com/mixdive/mixdive/modules/feedback"
 	"github.com/mixdive/mixdive/modules/users"
 	"github.com/mixdive/mixdive/modules/webstats"
 	"github.com/mixdive/mixdive/queue"
@@ -32,7 +33,7 @@ import (
 )
 
 func testRegistry(s *store.Store) *module.Registry {
-	return module.NewRegistry(events.Mod(s), webstats.Mod(s), users.Mod(s), entities.Mod(s))
+	return module.NewRegistry(events.Mod(s), webstats.Mod(s), users.Mod(s), entities.Mod(s), feedback.Mod(s))
 }
 
 func testRouter(t *testing.T) (*gin.Engine, *store.Store) {

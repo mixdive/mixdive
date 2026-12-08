@@ -66,7 +66,11 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 	// nothing (every row must reach its screen).
 	r.UseRawPath = true
 	r.UnescapePathValues = true
-	r.Use(gin.Logger(), gin.Recovery())
+	// Host names a module serves on its own (a feedback portal on
+	// feedback.example.com) go to that module before any route below, so
+	// nothing of the console or the API answers on them.
+	hosts := &module.Hosts{}
+	r.Use(gin.Logger(), gin.Recovery(), hosts.Middleware())
 
 	// Liveness and readiness at the root, for Cloud Run probes and compose
 	// healthchecks: /health says the process runs, /ready says MongoDB
@@ -107,8 +111,9 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 		api.GET("/setup/status", handlers.SetupStatus(s))
 		// The reverse proxy asks here before obtaining a certificate for a
 		// host name (compose.yaml's on-demand TLS), so HTTPS follows the
-		// server URL from the setup form with nothing else to configure.
-		api.GET("/tls/allow", handlers.TLSAllow(s))
+		// server URL from the setup form, and the names modules claim, with
+		// nothing else to configure.
+		api.GET("/tls/allow", handlers.TLSAllow(s, hosts.Claimed))
 		api.POST("/setup", handlers.Setup(s, reg))
 		api.POST("/auth/login", handlers.Login(s, guard))
 		api.POST("/auth/logout", handlers.Logout(s))
@@ -227,7 +232,7 @@ func New(s *store.Store, q *queue.Queue, reg *module.Registry, opts Options) *gi
 			continue
 		}
 		m.Routes(module.RouteDeps{
-			Authed: authed, Admin: admin,
+			Authed: authed, Admin: admin, Public: r, Hosts: hosts,
 			Gate:  handlers.RequireModule(s, m.Key),
 			Store: s, Reg: reg,
 		})

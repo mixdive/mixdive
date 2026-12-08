@@ -858,8 +858,9 @@ export function setCurrentProject(id: string) {
 }
 
 // quiet: a refused change raises no notice — for the writes the console
-// makes on its own, which nobody asked for.
-async function req<T>(path: string, init?: RequestInit, quiet = false): Promise<T> {
+// makes on its own, which nobody asked for. Exported for the modules that
+// keep their API calls beside their screens (modules/feedback/api.ts).
+export async function req<T>(path: string, init?: RequestInit, quiet = false): Promise<T> {
   const headers: Record<string, string> = {}
   if (init?.body) headers['Content-Type'] = 'application/json'
   if (currentProject) headers['X-Project-Id'] = currentProject

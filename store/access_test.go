@@ -19,6 +19,8 @@ var allowedAllProjects = map[string]string{
 	"worker/tick.go":               "queue and increment-marker pruning, the same clock for every project",
 	"modules/users/user_delete.go": "finishing user deletions in every project, each then run in its own project",
 	"sources/github.go":            "finding the projects whose GitHub releases are due a read, each then read in its own project",
+	"modules/feedback/portal.go":   "a feedback portal's address or domain names one project on the server; the request is then served in that project",
+	"modules/feedback/domain.go":   "the list of portal domains on the server, which decides that a host name is a portal's (only the names are read)",
 }
 
 // allowedDatabase lists every file outside this package that may use the

@@ -18,8 +18,10 @@ export default function Welcome({
   modules: ModuleRow[]
   onDone: (modules: ModuleRow[]) => void
 }) {
+  // What the project starts with: every module, except the ones that
+  // start switched off (the feedback portal) — a click adds them.
   const [selected, setSelected] = useState<Record<string, boolean>>(
-    Object.fromEntries(modules.map((m) => [m.key, true])),
+    Object.fromEntries(modules.map((m) => [m.key, m.enabled])),
   )
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

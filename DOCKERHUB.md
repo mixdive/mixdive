@@ -72,6 +72,7 @@ wants web traffic never grows a users table.
 | **Web analytics** | Visitors, pages and the browsers, devices and app versions behind them, from a one-line script tag. |
 | **User analytics** | Profiles, per-user activity, and relations with roles, so "likes given" and "likes received" are two different numbers. |
 | **Data models** | Records that merge and increment. A product, an order, a support ticket, each with its own screen and its own counters. |
+| **Feedback analytics** | A portal where your users sign in through your app, post requests and vote, on your own domain if you like. Off until you turn it on. |
 
 An ingest request is stored and answered at once; the minute call processes it,
 so reports trail your apps by about a minute. Each event counts exactly once,

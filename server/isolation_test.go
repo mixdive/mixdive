@@ -2,9 +2,13 @@ package server
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +30,9 @@ type tenant struct {
 	owner                          *http.Cookie
 	// The tenant's memory, dashboard and tokens (feedMemory).
 	question, timeline, knowledge, pin, token string
+	// The tenant's feedback portal and a request posted on it
+	// (feedFeedback).
+	portal, request string
 }
 
 // feedTenant sends the same rich traffic into a tenant's project — events
@@ -71,6 +78,9 @@ func isolationFixture(t *testing.T) (*gin.Engine, *store.Store, tenant, tenant, 
 	feedMemory(t, r, s, &a)
 	feedMemory(t, r, s, &b)
 	feedMemory(t, r, s, &c)
+	feedFeedback(t, r, &a)
+	feedFeedback(t, r, &b)
+	feedFeedback(t, r, &c)
 	return r, s, a, b, c
 }
 
@@ -108,6 +118,65 @@ func feedMemory(t *testing.T, r http.Handler, s *store.Store, tn *tenant) {
 	post(http.MethodPut, "/api/settings/sources/github", fmt.Sprintf(`{"repos":[{"repo":"acme/%s"}]}`, sec))
 }
 
+// feedFeedback opens the tenant's feedback portal and posts a request on
+// it through the portal itself, signed in with a token the tenant's app
+// would mint; the request, the person and the vote carry the tenant's
+// secret.
+func feedFeedback(t *testing.T, r http.Handler, tn *tenant) {
+	t.Helper()
+	sec := tn.secret
+	tn.portal = "board-" + strings.ToLower(sec)
+	rec := callIn(r, tn.project, http.MethodPut, "/api/settings/feedback", tn.owner, fmt.Sprintf(
+		`{"on":true,"public":true,"slug":%q,"domain":"%[1]s.portals.test","title":"Board %[2]s","sign_in_url":"https://app.example/signin","secret":"secret-of-%[2]s-123456"}`,
+		tn.portal, sec))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("portal settings for %s: %d %s", tn.project, rec.Code, rec.Body)
+	}
+	cookie := portalSignIn(t, r, tn.portal, "secret-of-"+sec+"-123456", "fb-"+sec, "Voter "+sec)
+	req := httptest.NewRequest(http.MethodPost, "/feedback/"+tn.portal+"/new",
+		strings.NewReader("title=Request+"+sec+"&body=Details+"+sec+"&type=bug"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	res := httptest.NewRecorder()
+	r.ServeHTTP(res, req)
+	loc := res.Header().Get("Location")
+	if res.Code != http.StatusSeeOther || !strings.Contains(loc, "/requests/") {
+		t.Fatalf("posting a request in %s: %d %s", tn.project, res.Code, res.Body)
+	}
+	id := loc[strings.Index(loc, "/requests/")+len("/requests/"):]
+	tn.request = strings.SplitN(id, "?", 2)[0]
+}
+
+// portalSignIn signs a person in to a portal with a token signed by
+// secret, the way the company's app sends them back, and returns the
+// portal's session cookie.
+func portalSignIn(t *testing.T, r http.Handler, slug, secret, userId, name string) *http.Cookie {
+	t.Helper()
+	token := signHS256(secret, fmt.Sprintf(`{"userId":%q,"username":%q,"exp":%d}`, userId, name, time.Now().Add(time.Hour).Unix()))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/feedback/"+slug+"?auth.custom="+token, nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("portal sign-in on %s: %d %s", slug, rec.Code, rec.Body)
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "mixdive_feedback" && c.Value != "" {
+			return c
+		}
+	}
+	t.Fatalf("portal sign-in on %s set no session (Location %s)", slug, rec.Header().Get("Location"))
+	return nil
+}
+
+// signHS256 makes a JSON Web Token: the header, the claims, an HMAC-SHA256
+// signature.
+func signHS256(secret, claims string) string {
+	enc := base64.RawURLEncoding
+	head := enc.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." + enc.EncodeToString([]byte(claims))
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(head))
+	return head + "." + enc.EncodeToString(mac.Sum(nil))
+}
+
 // fillPath replaces a route's parameters with values that exist in the
 // tenant's project. A parameter the test does not know fails the test: a
 // new route must say here what to call it with, so it is covered too.
@@ -135,6 +204,8 @@ func fillPath(t *testing.T, path string, tn tenant) string {
 			v = tn.app
 		case seg == ":id" && strings.HasPrefix(path, "/api/questions/"):
 			v = tn.question
+		case seg == ":id" && strings.HasPrefix(path, "/api/feedback/"):
+			v = tn.request
 		default:
 			t.Errorf("route %s: the isolation test does not know what to fill %s with — add it to fillPath", path, seg)
 			v = "x"
@@ -205,7 +276,7 @@ func TestNoProjectSeesAnother(t *testing.T) {
 				}
 			}
 			// Naming the other tenant's project, or its organization.
-			otherPath := fillPath(t, rt.Path, tenant{org: other.org, app: other.app, question: other.question})
+			otherPath := fillPath(t, rt.Path, tenant{org: other.org, app: other.app, question: other.question, request: other.request})
 			rec = callIn(r, other.project, http.MethodGet, otherPath, me.owner, "")
 			if rec.Code != http.StatusNotFound && !(rt.Path == "/api/auth/me" && rec.Code == http.StatusOK) {
 				t.Errorf("GET %s as %s naming %s: %d, want 404", otherPath, me.org, other.project, rec.Code)
@@ -224,13 +295,51 @@ func TestNoProjectSeesAnother(t *testing.T) {
 	if rec := call(r, http.MethodGet, "/api/events/purchase/log", a.owner, ""); !strings.Contains(rec.Body.String(), a.secret) {
 		t.Errorf("project a's own data is missing from its log: %s", rec.Body)
 	}
-	for _, path := range []string{"/api/timeline", "/api/knowledge", "/api/dashboard", "/api/questions", "/api/mcp/tokens", "/api/settings/sources", "/api/home"} {
+	for _, path := range []string{"/api/timeline", "/api/knowledge", "/api/dashboard", "/api/questions", "/api/mcp/tokens", "/api/settings/sources", "/api/home",
+		"/api/feedback", "/api/feedback/" + a.request, "/api/settings/feedback"} {
 		if rec := call(r, http.MethodGet, path, a.owner, ""); !strings.Contains(rec.Body.String(), a.secret) {
 			t.Errorf("project a's own memory is missing from %s: %s", path, rec.Body)
 		}
 	}
 	if rec := call(r, http.MethodGet, "/api/server/mcp", a.owner, ""); !strings.Contains(rec.Body.String(), c.secret) {
 		t.Errorf("Settings → MCP access misses the sibling project's token: %s", rec.Body)
+	}
+	// Each feedback portal shows its own project's requests and nobody
+	// else's, at its address and on its own domain; a request of another
+	// project is not found on it.
+	for _, trio := range [][3]tenant{{a, b, c}, {b, a, c}, {c, b, a}} {
+		me, other, sibling := trio[0], trio[1], trio[2]
+		domain := me.portal + ".portals.test"
+		for _, at := range [][2]string{
+			{"", "/feedback/" + me.portal}, {"", "/feedback/" + me.portal + "/requests/" + me.request},
+			{domain, "/"}, {domain, "/requests/" + me.request},
+		} {
+			req := httptest.NewRequest(http.MethodGet, at[1], nil)
+			if at[0] != "" {
+				req.Host = at[0]
+			}
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Request "+me.secret) {
+				t.Errorf("GET %s%s: %d, want its own request", at[0], at[1], rec.Code)
+			}
+			for _, leak := range []string{other.secret, sibling.secret} {
+				if strings.Contains(rec.Body.String(), leak) {
+					t.Errorf("GET %s%s shows %q of another project", at[0], at[1], leak)
+				}
+			}
+		}
+		for _, at := range [][2]string{{"", "/feedback/" + me.portal + "/requests/" + other.request}, {domain, "/requests/" + other.request}} {
+			req := httptest.NewRequest(http.MethodGet, at[1], nil)
+			if at[0] != "" {
+				req.Host = at[0]
+			}
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("another project's request on %s's portal (%s%s): %d, want 404", me.project, at[0], at[1], rec.Code)
+			}
+		}
 	}
 }
 
@@ -266,6 +375,8 @@ func TestNoProjectChangesAnother(t *testing.T) {
 			{http.MethodGet, "/api/questions/" + other.question, ""},
 			{http.MethodDelete, "/api/questions/" + other.question, ""},
 			{http.MethodDelete, "/api/mcp/tokens/" + other.token, ""},
+			{http.MethodPatch, "/api/feedback/" + other.request, `{"status":"done"}`},
+			{http.MethodDelete, "/api/feedback/" + other.request, ""},
 		} {
 			if rec := callIn(r, a.project, w.method, w.path, a.owner, w.body); rec.Code != http.StatusNotFound {
 				t.Errorf("%s %s as a: %d %s, want 404", w.method, w.path, rec.Code, rec.Body)
@@ -283,6 +394,9 @@ func TestNoProjectChangesAnother(t *testing.T) {
 			if n, _ := d.C(col).CountDocuments(ctx, bson.M{"_id": id, "title": bson.M{"$ne": "taken"}}); n != 1 {
 				t.Errorf("%s's %s entry was changed or removed by a", tn.project, col)
 			}
+		}
+		if n, _ := d.C("feedback_entries").CountDocuments(ctx, bson.M{"_id": tn.request, "status": "backlog", "votes": 1}); n != 1 {
+			t.Errorf("%s's feedback request was changed or removed by a", tn.project)
 		}
 		if n, _ := s.Platform(store.ColAccessTokens).CountDocuments(ctx, bson.M{"_id": tn.token}); n != 1 {
 			t.Errorf("%s's token was revoked by a", tn.project)

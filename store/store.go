@@ -98,7 +98,8 @@ var CollectedDataCollections = []string{
 
 // ProjectConfigCollections are the project collections that are not
 // collected data: what the team made (apps and keys, the dashboard, the
-// connected sources) and what it remembers (the timeline and knowledge).
+// connected sources) and what it remembers (the timeline and knowledge),
+// plus the collections modules register with RegisterKeptCollections.
 // "Delete all collected data" keeps them; deleting the project removes
 // them.
 var ProjectConfigCollections = []string{ColApps, ColTimeline, ColKnowledge, ColPins, ColSources}
@@ -106,6 +107,24 @@ var ProjectConfigCollections = []string{ColApps, ColTimeline, ColKnowledge, ColP
 // ProjectCollections is every project collection: the collected data plus
 // the project's configuration and memory.
 var ProjectCollections = append(append([]string{}, ProjectConfigCollections...), CollectedDataCollections...)
+
+// RegisterKeptCollections adds a module's own project collections to
+// ProjectConfigCollections, for a module whose collections hold what people
+// wrote rather than what clients sent (the feedback module's requests and
+// votes): they are reached through Data like every other project
+// collection, "Delete all collected data" keeps them, and deleting the
+// project removes them. A module calls it from its package's init, so the
+// lists are complete before anything reads them, and the collections exist
+// only in a binary that carries the module.
+func RegisterKeptCollections(names ...string) {
+	for _, n := range names {
+		if platformCollections[n] || isProjectCollection(n) {
+			panic("store: collection " + n + " is already registered")
+		}
+		ProjectConfigCollections = append(ProjectConfigCollections, n)
+		ProjectCollections = append(ProjectCollections, n)
+	}
+}
 
 var platformCollections = map[string]bool{
 	ColConfig: true, ColAccounts: true, ColOrganizations: true, ColMemberships: true,

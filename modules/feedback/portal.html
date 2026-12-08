@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{if .Entry}}{{.Entry.Title}} · {{end}}{{.Title}}</title>
+{{if .Logo}}<link rel="icon" href="{{.Logo}}">{{end}}
+<style>
+  :root {
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+    --border: rgba(11, 11, 11, 0.10); --accent: #2a78d6; --accent-wash: rgba(42, 120, 214, 0.10);
+    --accent-ink: #1c5cab; --critical: #d03b3b; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: inherit; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 28px 16px 64px; }
+  header.top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  header.top .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; min-width: 0; flex: 1; }
+  header.top .brand img { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; }
+  header.top h1 { font-size: 20px; margin: 0; letter-spacing: -0.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .me { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 14px; }
+  .me form { margin: 0; }
+  .avatar { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; background: var(--accent-wash); color: var(--accent-ink);
+    display: inline-grid; place-items: center; font-size: 12px; font-weight: 600; flex: none; }
+  .intro { color: var(--ink-2); margin: 4px 0 20px; white-space: pre-line; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+    border-radius: 8px; padding: 7px 14px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; text-decoration: none; white-space: nowrap; }
+  .btn:hover { background: #f1f1ed; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-ink); }
+  .btn.link { border: none; background: none; padding: 4px 6px; color: var(--ink-2); }
+  .banner { border-radius: var(--radius); padding: 10px 14px; margin: 0 0 16px; font-size: 14px; background: var(--accent-wash); color: var(--accent-ink); }
+  .banner.error { background: rgba(208, 59, 59, 0.08); color: var(--critical); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .seg a { padding: 6px 12px; font-size: 13.5px; color: var(--ink-2); text-decoration: none; border-right: 1px solid var(--border); }
+  .seg a:last-child { border-right: none; }
+  .seg a.on { background: var(--accent-wash); color: var(--accent-ink); font-weight: 600; }
+  .seg .n { color: var(--muted); font-weight: 400; margin-left: 4px; }
+  .search { flex: 1; min-width: 160px; display: flex; }
+  .search input { width: 100%; }
+  input[type=text], input[type=search], textarea, select { font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); padding: 7px 10px; color: var(--ink); }
+  textarea { width: 100%; min-height: 180px; resize: vertical; }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .card { display: flex; gap: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+  .card .body { min-width: 0; flex: 1; }
+  .card h2 { font-size: 15.5px; margin: 0 0 4px; line-height: 1.35; }
+  .card h2 a { text-decoration: none; }
+  .card h2 a:hover { color: var(--accent-ink); }
+  .excerpt { color: var(--ink-2); font-size: 14px; margin: 0 0 8px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+  .meta .who { display: inline-flex; align-items: center; gap: 6px; }
+  .meta .who .avatar { width: 20px; height: 20px; font-size: 10px; }
+  .chip { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 600; background: #eeede8; color: var(--ink-2); }
+  .chip.evaluating { background: rgba(221, 143, 46, 0.14); color: #9a5a0f; }
+  .chip.planned { background: rgba(138, 103, 200, 0.14); color: #5f3f9c; }
+  .chip.in_progress { background: var(--accent-wash); color: var(--accent-ink); }
+  .chip.done { background: rgba(12, 163, 12, 0.12); color: #006300; }
+  .chip.cancelled { background: #eeede8; color: var(--muted); text-decoration: line-through; }
+  .vote { flex: none; margin: 0; }
+  .vote button, .vote a { width: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .vote button:hover, .vote a:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .vote .on { background: var(--accent-wash); border-color: var(--accent); color: var(--accent-ink); }
+  .vote span.static { width: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border-radius: 8px;
+    border: 1px solid var(--border); color: var(--ink-2); font-weight: 600; }
+  .vote svg { display: block; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 12px; background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); }
+  .more { text-align: center; margin-top: 16px; }
+  .back { display: inline-block; margin: 6px 0 14px; color: var(--ink-2); font-size: 14px; text-decoration: none; }
+  .back:hover { color: var(--ink); }
+  .detail { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; display: flex; gap: 16px; }
+  .detail h2 { font-size: 20px; margin: 0 0 8px; line-height: 1.3; }
+  .detail .text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 14px 0 0; color: var(--ink); }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+  .panel h2 { font-size: 18px; margin: 0 0 14px; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .field label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  .field input[type=text] { width: 100%; }
+  .hint { color: var(--muted); font-size: 12.5px; }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .gate { text-align: center; padding: 48px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  .gate p { color: var(--ink-2); margin: 0 0 16px; }
+  @media (max-width: 560px) {
+    .wrap { padding-top: 18px; }
+    .card { padding: 12px; gap: 10px; }
+    .vote button, .vote a, .vote span.static { width: 46px; }
+    .detail { flex-direction: column-reverse; }
+    .detail .vote { align-self: flex-start; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="{{.Home}}">
+      {{if .Logo}}<img src="{{.Logo}}" alt="" referrerpolicy="no-referrer">{{end}}
+      <h1>{{.Title}}</h1>
+    </a>
+    {{if .Me}}
+      <div class="me">
+        {{if .Me.Photo}}<img class="avatar" src="{{.Me.Photo}}" alt="" referrerpolicy="no-referrer" loading="lazy">{{else}}<span class="avatar">{{initial .Me.Name}}</span>{{end}}
+        <span>{{.Me.Name}}</span>
+        <form method="post" action="{{.Base}}/signout"><button class="btn link" type="submit">Sign out</button></form>
+      </div>
+    {{else if .CanSignIn}}
+      <a class="btn" href="{{.SignInHref}}">{{.SignInLabel}}</a>
+    {{end}}
+  </header>
+  {{if .Intro}}<p class="intro">{{.Intro}}</p>{{end}}
+  {{if .Demo}}<div class="banner">This is a sample board. Signing in, posting and voting are switched off in the demo.</div>{{end}}
+  {{if .Notice}}<div class="banner">{{.Notice}}</div>{{end}}
+  {{if .Error}}<div class="banner error">{{.Error}}</div>{{end}}
+
+  {{with .Gate}}
+    <div class="gate">
+      <p>{{.Message}}</p>
+      {{if $.CanSignIn}}<a class="btn primary" href="{{$.SignInHref}}">{{$.SignInLabel}}</a>{{end}}
+    </div>
+  {{end}}
+
+  {{with .Board}}
+    <div class="toolbar">
+      <nav class="seg" aria-label="Status">
+        {{range .Tabs}}<a href="{{.Href}}"{{if .On}} class="on"{{end}}>{{.Label}}<span class="n">{{.Count}}</span></a>{{end}}
+      </nav>
+      <nav class="seg" aria-label="Order">
+        {{range .Sorts}}<a href="{{.Href}}"{{if .On}} class="on"{{end}}>{{.Label}}</a>{{end}}
+      </nav>
+      <form class="search" method="get" action="{{$.Home}}" role="search">
+        <input type="search" name="q" value="{{.Q}}" placeholder="Search requests" aria-label="Search requests">
+      </form>
+      {{if $.Me}}<a class="btn primary" href="{{$.Base}}/new">New request</a>
+      {{else if $.CanSignIn}}<a class="btn primary" href="{{$.SignInHref}}">Sign in to post</a>{{end}}
+    </div>
+    {{if .Entries}}
+      <div class="list">
+        {{range .Entries}}
+          <article class="card">
+            {{template "vote" (voteArgs $ .)}}
+            <div class="body">
+              <h2><a href="{{.Href}}">{{.Title}}</a></h2>
+              {{if .Body}}<p class="excerpt">{{.Body}}</p>{{end}}
+              <div class="meta">
+                <span class="chip {{.Status}}">{{.StatusLabel}}</span>
+                <span>{{.TypeLabel}}</span>
+                {{if .Author}}<span class="who">{{if .AuthorPhoto}}<img class="avatar" src="{{.AuthorPhoto}}" alt="" referrerpolicy="no-referrer" loading="lazy">{{else}}<span class="avatar">{{initial .Author}}</span>{{end}}{{.Author}}</span>{{end}}
+                <span>{{.When}}</span>
+              </div>
+            </div>
+          </article>
+        {{end}}
+      </div>
+      {{if .More}}<div class="more"><a class="btn" href="{{.More}}">Show more</a></div>{{end}}
+    {{else}}
+      <div class="empty">{{.Empty}}</div>
+    {{end}}
+  {{end}}
+
+  {{with .Entry}}
+    <a class="back" href="{{$.Home}}">← All requests</a>
+    <article class="detail">
+      {{template "vote" (voteArgs $ .)}}
+      <div class="body" style="min-width:0;flex:1">
+        <h2>{{.Title}}</h2>
+        <div class="meta">
+          <span class="chip {{.Status}}">{{.StatusLabel}}</span>
+          <span>{{.TypeLabel}}</span>
+          {{if .Author}}<span class="who">{{if .AuthorPhoto}}<img class="avatar" src="{{.AuthorPhoto}}" alt="" referrerpolicy="no-referrer" loading="lazy">{{else}}<span class="avatar">{{initial .Author}}</span>{{end}}{{.Author}}</span>{{end}}
+          <span>{{.When}}</span>
+        </div>
+        {{if .Body}}<p class="text">{{.Body}}</p>{{end}}
+      </div>
+    </article>
+  {{end}}
+
+  {{with .Form}}
+    <a class="back" href="{{$.Home}}">← All requests</a>
+    <form class="panel" method="post" action="{{$.Base}}/new">
+      <h2>New request</h2>
+      <div class="field">
+        <label for="title">Title</label>
+        <input type="text" id="title" name="title" value="{{.Title}}" maxlength="140" required autofocus placeholder="What would you like?">
+      </div>
+      <div class="field">
+        <label for="type">Kind</label>
+        <select id="type" name="type">
+          {{range .Types}}<option value="{{.Key}}"{{if eq .Key $.Form.Type}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label for="body">Details</label>
+        <textarea id="body" name="body" maxlength="5000" placeholder="What are you trying to do, and what gets in the way?">{{.Body}}</textarea>
+        <span class="hint">Others can see your request, your name and your photo.</span>
+      </div>
+      <div class="actions">
+        <a class="btn" href="{{$.Home}}">Cancel</a>
+        <button class="btn primary" type="submit">Post request</button>
+      </div>
+    </form>
+  {{end}}
+</div>
+</body>
+</html>
+{{define "vote"}}{{$p := .Page}}{{$e := .Entry}}
+<div class="vote">
+  {{if $p.Me}}
+    <form method="post" action="{{$e.VoteHref}}">
+      <input type="hidden" name="return" value="{{$p.Here}}">
+      <button type="submit"{{if $e.Voted}} class="on" aria-pressed="true" title="Take back your vote"{{else}} aria-pressed="false" title="Vote for this"{{end}}>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.2 10.4 8.6H1.6Z" fill="currentColor"/></svg>{{$e.Votes}}
+      </button>
+    </form>
+  {{else if $p.CanSignIn}}
+    <a href="{{$p.SignInHref}}" title="Sign in to vote"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.2 10.4 8.6H1.6Z" fill="currentColor"/></svg>{{$e.Votes}}</a>
+  {{else}}
+    <span class="static"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.2 10.4 8.6H1.6Z" fill="currentColor"/></svg>{{$e.Votes}}</span>
+  {{end}}
+</div>
+{{end}}

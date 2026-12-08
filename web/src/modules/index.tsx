@@ -1,6 +1,7 @@
 import { ReactElement } from 'react'
 import entities from './entities/manifest'
 import events from './events/manifest'
+import feedback from './feedback/manifest'
 import users from './users/manifest'
 import webstats from './webstats/manifest'
 
@@ -33,10 +34,13 @@ export interface ModuleManifest {
   // keep it the same 15×15 grid as the nav icons.
   icon: ReactElement
   highlights: string[]
+  // Settings panels the module brings, shown under the project's settings
+  // only while the module is enabled.
+  settings?: { key: string; label: string; element: ReactElement }[]
 }
 
 // Presentation order — matches the server registry's order (main.go).
-export const MODULES: ModuleManifest[] = [events, webstats, users, entities]
+export const MODULES: ModuleManifest[] = [events, webstats, users, entities, feedback]
 
 // landingPath picks where "/" goes for a given enabled set: the
 // first enabled module declaring a landing, or null when nothing with a

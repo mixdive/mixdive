@@ -18,6 +18,7 @@ import (
 	"github.com/mixdive/mixdive/module"
 	"github.com/mixdive/mixdive/modules/entities"
 	"github.com/mixdive/mixdive/modules/events"
+	"github.com/mixdive/mixdive/modules/feedback"
 	"github.com/mixdive/mixdive/modules/users"
 	"github.com/mixdive/mixdive/modules/webstats"
 	"github.com/mixdive/mixdive/server"
@@ -31,7 +32,7 @@ const (
 )
 
 func registry() *module.Registry {
-	return module.NewRegistry(events.Mod(nil), webstats.Mod(nil), users.Mod(nil), entities.Mod(nil))
+	return module.NewRegistry(events.Mod(nil), webstats.Mod(nil), users.Mod(nil), entities.Mod(nil), feedback.Mod(nil))
 }
 
 func newServer(t *testing.T) (*httptest.Server, *demo.Source) {
@@ -208,7 +209,7 @@ func productionRoutes(t *testing.T) gin.RoutesInfo {
 // fillPath gives a route's parameters values the sample has.
 func fillPath(p string) string {
 	return strings.NewReplacer(
-		":orgId", orgId, ":accountId", "x", ":id", "x", ":key", "login", ":prop", "method",
+		":orgId", orgId, ":accountId", "x", ":id", "x", ":key", "login", ":prop", "method", ":slug", "acme",
 	).Replace(p)
 }
 

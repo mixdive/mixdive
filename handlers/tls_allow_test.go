@@ -28,7 +28,7 @@ func askAllow(t *testing.T, s *store.Store, domain string) int {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.GET("/api/tls/allow", TLSAllow(s))
+	r.GET("/api/tls/allow", TLSAllow(s, nil))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/tls/allow?domain="+domain, nil))
 	return rec.Code

@@ -96,6 +96,17 @@ func disabledSet(disabled []string) map[string]bool {
 	return out
 }
 
+// OptIn returns the keys of the modules that start switched off.
+func (r *Registry) OptIn() []string {
+	var out []string
+	for _, m := range r.list {
+		if m.OptIn {
+			out = append(out, m.Key)
+		}
+	}
+	return out
+}
+
 // Tools returns every registered module's tools in registry order, enabled
 // or not; tools.Offered filters them by the project's enabled set.
 func (r *Registry) Tools() []tools.Tool {

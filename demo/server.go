@@ -95,6 +95,23 @@ func Server(reg *module.Registry, src *Source) *gin.Engine {
 	authed.GET("/reports/pages", web, PagesReport())
 	authed.GET("/reports/technology", web, TechnologyReport())
 
+	// A module that brings its own sample serves it here, beside the
+	// sample company's people.
+	for _, m := range reg.All() {
+		if m.Demo == nil {
+			continue
+		}
+		m.Demo(module.DemoDeps{
+			Authed: authed, Admin: admin, Public: r,
+			Gate:          requireModule(m.Key),
+			ProjectId:     func(c *gin.Context) string { return currentProject(c).Id },
+			SampleProject: storeProjectId,
+			People:        func() []module.DemoPerson { return src.people() },
+			Photo:         pictureURL,
+			ServerUrl:     src.Dataset().ServerUrl,
+		})
+	}
+
 	// The sample users' drawn photos, and the title, description and image
 	// a link to the demo unfurls with.
 	r.GET(avatarPrefix+":file", Avatar())

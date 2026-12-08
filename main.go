@@ -27,8 +27,10 @@ import (
 	"github.com/mixdive/mixdive/module"
 	"github.com/mixdive/mixdive/modules/entities"
 	"github.com/mixdive/mixdive/modules/events"
+	"github.com/mixdive/mixdive/modules/feedback"
 	"github.com/mixdive/mixdive/modules/users"
 	"github.com/mixdive/mixdive/modules/webstats"
+	"github.com/mixdive/mixdive/platform"
 	"github.com/mixdive/mixdive/queue"
 	"github.com/mixdive/mixdive/server"
 	"github.com/mixdive/mixdive/store"
@@ -62,12 +64,18 @@ func main() {
 		webstats.Mod(s),
 		users.Mod(s),
 		entities.Mod(s),
+		feedback.Mod(s),
 	)
 	if err := reg.EnsureIndexes(ctx, s.Database()); err != nil {
 		log.Fatalf("mixdive: module indexes: %v", err)
 	}
 	// A database written by the single-project server is not opened.
 	if err := s.CheckPlatform(ctx); err != nil {
+		log.Fatalf("mixdive: %v", err)
+	}
+	// An opt-in module this binary brings for the first time starts
+	// switched off in the projects that already exist.
+	if err := platform.IntroduceModules(ctx, s, reg); err != nil {
 		log.Fatalf("mixdive: %v", err)
 	}
 
@@ -78,7 +86,7 @@ func main() {
 // The registry is built without a store; the demo reads only the modules'
 // names and descriptions. MONGODB_URI is not read.
 func serveDemo(ctx context.Context, cfg config.Config) {
-	reg := module.NewRegistry(events.Mod(nil), webstats.Mod(nil), users.Mod(nil), entities.Mod(nil))
+	reg := module.NewRegistry(events.Mod(nil), webstats.Mod(nil), users.Mod(nil), entities.Mod(nil), feedback.Mod(nil))
 	src := demo.NewSource()
 	started := time.Now()
 	src.Snapshot()

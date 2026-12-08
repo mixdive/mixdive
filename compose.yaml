@@ -90,8 +90,9 @@ configs:
       }
 
       # HTTPS for whatever name is asked for, as long as Mixdive recognises it
-      # as the server URL you configured. Nothing is issued before setup runs,
-      # and nothing is issued for a name that is not yours.
+      # as the server URL you configured, or as the domain of a feedback portal
+      # set under Settings. Nothing is issued before setup runs, and nothing is
+      # issued for a name that is not yours.
       :443 {
       	tls {
       		on_demand

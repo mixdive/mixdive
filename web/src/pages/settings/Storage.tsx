@@ -295,6 +295,7 @@ export default function Storage() {
 // and again in the confirmation, so nobody has to remember the first list
 // while typing.
 function WipeLists() {
+  const { featureEnabled } = useApp()
   return (
     <div className="danger-cols">
       <div>
@@ -315,6 +316,7 @@ function WipeLists() {
           <li>The organization and its members</li>
           <li>Apps and API keys — nothing to change in your apps</li>
           <li>Built-in events, re-created empty</li>
+          {featureEnabled('feedback') && <li>Feedback requests, their votes and the portal</li>}
         </ul>
       </div>
     </div>
